@@ -1,0 +1,36 @@
+---
+config:
+  flowchart:
+    curve: linear
+---
+graph TD;
+	__start__([<p>__start__</p>]):::first
+	retrieve(retrieve)
+	assess_evidence(assess_evidence)
+	bounded_search(bounded_search)
+	execute_domain_tool(execute_domain_tool)
+	generate_answer(generate_answer)
+	verify_citations(verify_citations)
+	repair_or_abstain(repair_or_abstain)
+	ask_clarification(ask_clarification)
+	abstain(abstain)
+	__end__([<p>__end__</p>]):::last
+	__start__ --> retrieve;
+	assess_evidence -.-> abstain;
+	assess_evidence -. &nbsp;ask_user&nbsp; .-> ask_clarification;
+	assess_evidence -. &nbsp;search_again&nbsp; .-> bounded_search;
+	assess_evidence -. &nbsp;use_tool&nbsp; .-> execute_domain_tool;
+	assess_evidence -. &nbsp;answer&nbsp; .-> generate_answer;
+	bounded_search -. &nbsp;no_new_evidence&nbsp; .-> abstain;
+	bounded_search -. &nbsp;new_evidence&nbsp; .-> assess_evidence;
+	execute_domain_tool --> assess_evidence;
+	generate_answer --> verify_citations;
+	retrieve --> assess_evidence;
+	verify_citations -. &nbsp;valid&nbsp; .-> __end__;
+	verify_citations -. &nbsp;invalid&nbsp; .-> repair_or_abstain;
+	abstain --> __end__;
+	ask_clarification --> __end__;
+	repair_or_abstain --> __end__;
+	classDef default fill:#f2f0ff,line-height:1.2
+	classDef first fill-opacity:0
+	classDef last fill:#bfb6fc

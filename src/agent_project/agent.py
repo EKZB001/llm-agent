@@ -221,6 +221,20 @@ def run_agent_loop(
 
 
 if __name__ == "__main__":
+    if len(sys.argv) > 1 and sys.argv[1] == "--rag":
+        from agent_project.graph_agent import run_rag_graph
+
+        rag_query = " ".join(sys.argv[2:]).strip() or (
+            "Ile białka na kilogram masy ciała powinienem jeść przy treningu siłowym?"
+        )
+        rag_state = run_rag_graph(rag_query)
+        print("\n" + "=" * 50)
+        print(f"STATUS GRAFU RAG: {rag_state.get('outcome_status')}")
+        print(f"CYTOWANIA: {rag_state.get('verified_citations')}")
+        print("WYNIK KOŃCOWY DLA UŻYTKOWNIKA:\n")
+        print(rag_state.get("final_answer"))
+        sys.exit(0)
+
     if len(sys.argv) > 1:
         prompt = " ".join(sys.argv[1:])
     else:

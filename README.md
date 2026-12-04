@@ -95,7 +95,9 @@ The agent follows the ReAct pattern (Reason --> Act --> Observe):
    ```
 3. Install dependencies:
    ```bash
-   pip install openai python-dotenv pydantic pytest
+   pip install -e .
+   # or:
+   pip install openai python-dotenv pydantic pytest mcp langgraph fastembed
    ```
 
 ### Configuration
@@ -224,3 +226,69 @@ flowchart TD
 | **Trace: Confirmation Denied** | [`traces/stage2_confirmation_denied.jsonl`](traces/stage2_confirmation_denied.jsonl) – Model attempts meal deletion, user denies, model adapts and preserves state. |
 | **Trace: Confirmation Approved** | [`traces/stage2_confirmation_approved.jsonl`](traces/stage2_confirmation_approved.jsonl) – User approves deletion, meal is removed, totals recalculated. |
 | **Trace: Multi-MCP Run** | [`traces/stage2_multi_mcp_run.jsonl`](traces/stage2_multi_mcp_run.jsonl) – Agent queries Fitness MCP + Nutrition MCP to compute net daily balance. |
+
+---
+
+## 8. Stage 3: State, Memory, RAG, and Execution Graphs
+
+### Overview
+In Stage 3, MacroTrack adds an **evidence-grounded RAG workflow built with LangGraph and local FastEmbed embeddings**, ensuring every knowledge-base answer is verified against retrieved sources and that the agent explicitly abstains or asks for clarification rather than hallucinating:
+1. **Domain Knowledge Base (`docs/`):** 5 Markdown documents covering protein/macronutrient targets, hydration & electrolytes, MET energy expenditure, evidence-based sports supplementation, and MacroTrack logging/safety rules.
+2. **Local Embeddings & Reproducible Index (`src/agent_project/rag_index.py`):** Splits documents into `41` section-aware chunks preserving `source` and `chunk_id`, embeds locally using FastEmbed (`sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2`) cached under `.cache/fastembed/`, persists vectors under [`data/rag_index/`](data/rag_index/), and combines dense cosine similarity with Polish stem overlap reranking.
+3. **Explicit LangGraph State Machine (`src/agent_project/graph_agent.py`):** Graph transitions depend dynamically on retrieved evidence; the agent can choose **answer**, **search_again** (`bounded_search`), **use_tool** (read-only MacroTrack/Fitness MCP tools), **ask_user** (`ask_clarification`), or **abstain** (naming missing evidence).
+4. **Deterministic Citation Gate (`src/agent_project/citations.py`):** Python code validates every `[chunk_id]`, `[source]`, or `[tool:name]` reference strictly against `retrieved_chunks` and `tool_observations` in graph state; unverified or missing citations trigger `repair_or_abstain` so fabricated sources never reach the user.
+
+### LangGraph Execution Graph (Exported from Compiled Graph)
+
+```mermaid
+flowchart TD
+    __start__([__start__]) --> retrieve(retrieve)
+    retrieve --> assess_evidence(assess_evidence)
+    assess_evidence -. "answer" .-> generate_answer(generate_answer)
+    assess_evidence -. "search_again" .-> bounded_search(bounded_search)
+    assess_evidence -. "use_tool" .-> execute_domain_tool(execute_domain_tool)
+    assess_evidence -. "ask_user" .-> ask_clarification(ask_clarification)
+    assess_evidence -. "abstain" .-> abstain(abstain)
+    bounded_search -. "new_evidence" .-> assess_evidence
+    bounded_search -. "no_new_evidence" .-> abstain
+    execute_domain_tool --> assess_evidence
+    generate_answer --> verify_citations(verify_citations)
+    verify_citations -. "valid" .-> __end__([__end__])
+    verify_citations -. "invalid" .-> repair_or_abstain(repair_or_abstain)
+    repair_or_abstain --> __end__
+    ask_clarification --> __end__
+    abstain --> __end__
+```
+
+### Running Stage 3 RAG Graph & Evaluation
+* **CLI RAG Query:**
+  ```bash
+  python src/agent_project/graph_agent.py "Ile białka na kilogram masy ciała powinienem jeść przy treningu siłowym?"
+  # or via main CLI flag:
+  python src/agent_project/agent.py --rag "Ile sodu potrzeba przy wysiłku powyżej 60 minut?"
+  ```
+* **Rebuild Local Reproducible Index:**
+  ```bash
+  python src/agent_project/rag_index.py
+  ```
+* **Run Retrieval + End-to-End Evaluation (12 questions):**
+  ```bash
+  python src/agent_project/evaluate_rag.py
+  ```
+
+### Stage 3 Evaluation Summary & Deliverables
+Retrieval and end-to-end answer quality are evaluated **separately** in [`src/agent_project/evaluate_rag.py`](src/agent_project/evaluate_rag.py) over `12` questions (`8` answerable + `4` intentionally unanswerable; full analysis in [`eval/eval_report.md`](eval/eval_report.md)):
+- **Retrieval Quality (Pure Dense Baseline -> Hybrid FastEmbed + Polish Stems):** `Hit@1` improved from `0.75` to **`1.00`**, `MRR` improved from `0.875` to **`1.00`**, `Hit@4` = **`1.00`**.
+- **Answer & Graph Quality:** `Answerable Rate` = **`1.00`** (8/8), `Verified Citation Validity` = **`1.00`** (8/8), `Fact Coverage` = **`1.00`** (8/8), `Abstention Accuracy` = **`1.00`** (4/4).
+
+| Requirement | Implementation & Artifacts |
+| :--- | :--- |
+| **Knowledge Base (`docs/`)** | [`docs/wytyczne_bialko_i_makroskladniki.md`](docs/wytyczne_bialko_i_makroskladniki.md), [`docs/nawodnienie_i_elektrolity.md`](docs/nawodnienie_i_elektrolity.md), [`docs/wydatek_energetyczny_i_met.md`](docs/wydatek_energetyczny_i_met.md), [`docs/suplementacja_sportowa.md`](docs/suplementacja_sportowa.md), [`docs/procedury_rejestrowania_macrotrack.md`](docs/procedury_rejestrowania_macrotrack.md) |
+| **Reproducible Index** | [`src/agent_project/rag_index.py`](src/agent_project/rag_index.py) & persisted artifacts in [`data/rag_index/`](data/rag_index/) (FastEmbed cache in `.cache/fastembed/`) |
+| **LangGraph & Citation Gate** | [`src/agent_project/graph_agent.py`](src/agent_project/graph_agent.py), [`src/agent_project/citations.py`](src/agent_project/citations.py), [`eval/state_graph.mmd`](eval/state_graph.mmd) |
+| **Evaluation Set & Report** | [`eval/eval_dataset.json`](eval/eval_dataset.json), [`eval/eval_results.json`](eval/eval_results.json), [`eval/eval_report.md`](eval/eval_report.md) |
+| **Isolated & Graph Tests** | `27` unit tests across `tests/test_agent.py`, `tests/test_stage2.py`, and [`tests/test_stage3.py`](tests/test_stage3.py) (`27 passed`) |
+| **Trace: Grounded Multi-Search** | [`traces/stage3_grounded_citation.jsonl`](traces/stage3_grounded_citation.jsonl) – Multi-hop query refined across 2 `bounded_search` steps -> `ANSWERED_WITH_CITATIONS` (`5` verified citations). |
+| **Trace: Abstention** | [`traces/stage3_abstention.jsonl`](traces/stage3_abstention.jsonl) – Unanswerable clinical diabetes query -> `ABSTAINED` naming missing evidence. |
+| **Trace: Domain Tool + RAG** | [`traces/stage3_tool_and_rag.jsonl`](traces/stage3_tool_and_rag.jsonl) – Calls Fitness MCP `estimate_burned_calories` via `use_tool` and cites `[tool:estimate_burned_calories]`. |
+| **Trace: Clarification** | [`traces/stage3_clarification.jsonl`](traces/stage3_clarification.jsonl) – Ambiguous query -> `ask_clarification` (`NEEDS_CLARIFICATION`). |
