@@ -1,0 +1,119 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="760" viewBox="0 0 1120 760" role="img" aria-labelledby="title desc">
+  <title id="title">MacroTrack Unified Architecture and Trust Boundary</title>
+  <desc id="desc">Architecture separating untrusted inputs and model proposals from deterministic Python trust boundaries and execution layers.</desc>
+  <defs>
+    <filter id="shadow" x="-10%" y="-10%" width="120%" height="130%">
+      <feDropShadow dx="0" dy="4" stdDeviation="6" flood-color="#0f172a" flood-opacity="0.10"/>
+    </filter>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#475569"/>
+    </marker>
+    <marker id="arrowRed" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#dc2626"/>
+    </marker>
+  </defs>
+
+  <rect width="1120" height="760" rx="20" fill="#f8fafc"/>
+  <text x="560" y="38" text-anchor="middle" font-family="Inter, Arial, sans-serif" font-size="22" font-weight="700" fill="#0f172a">MacroTrack v5.0 — Architecture &amp; Trust Boundary</text>
+
+  <!-- UNTRUSTED ZONE -->
+  <rect x="28" y="60" width="320" height="670" rx="16" fill="#fff1f2" stroke="#e11d48" stroke-width="2" stroke-dasharray="8 5"/>
+  <text x="188" y="88" text-anchor="middle" font-family="Inter, Arial, sans-serif" font-size="16" font-weight="700" fill="#9f1239">UNTRUSTED / PROPOSAL ZONE</text>
+
+  <rect x="52" y="112" width="272" height="92" rx="12" fill="#ffffff" stroke="#fda4af" stroke-width="2" filter="url(#shadow)"/>
+  <text x="188" y="144" text-anchor="middle" font-family="Inter, Arial, sans-serif" font-size="16" font-weight="700" fill="#1e293b">User Input &amp; Goal</text>
+  <text x="188" y="168" text-anchor="middle" font-family="Inter, Arial, sans-serif" font-size="13" fill="#475569">Natural language meal / run</text>
+  <text x="188" y="186" text-anchor="middle" font-family="Inter, Arial, sans-serif" font-size="13" fill="#475569">+ explicit delete authorization</text>
+
+  <rect x="52" y="226" width="272" height="106" rx="12" fill="#ffffff" stroke="#fda4af" stroke-width="2" filter="url(#shadow)"/>
+  <text x="188" y="256" text-anchor="middle" font-family="Inter, Arial, sans-serif" font-size="16" font-weight="700" fill="#1e293b">Multimodal Image Input</text>
+  <text x="188" y="280" text-anchor="middle" font-family="Inter, Arial, sans-serif" font-size="13" fill="#475569">Product labels, smartwatch PNGs</text>
+  <text x="188" y="298" text-anchor="middle" font-family="Inter, Arial, sans-serif" font-size="13" fill="#b91c1c">May contain blur, crops, or</text>
+  <text x="188" y="316" text-anchor="middle" font-family="Inter, Arial, sans-serif" font-size="13" fill="#b91c1c">visual prompt injections</text>
+
+  <rect x="52" y="366" width="272" height="154" rx="12" fill="#ffffff" stroke="#f43f5e" stroke-width="2" filter="url(#shadow)"/>
+  <text x="188" y="398" text-anchor="middle" font-family="Inter, Arial, sans-serif" font-size="16" font-weight="700" fill="#1e293b">Gemini LLM / VLM Proposals</text>
+  <text x="188" y="424" text-anchor="middle" font-family="Inter, Arial, sans-serif" font-size="13" fill="#475569">1. Tool calls (agent.py)</text>
+  <text x="188" y="446" text-anchor="middle" font-family="Inter, Arial, sans-serif" font-size="13" fill="#475569">2. LangGraph next step (graph_agent.py)</text>
+  <text x="188" y="468" text-anchor="middle" font-family="Inter, Arial, sans-serif" font-size="13" fill="#475569">3. Typed visual action (vision_agent.py)</text>
+  <text x="188" y="496" text-anchor="middle" font-family="Inter, Arial, sans-serif" font-size="13" font-weight="600" fill="#9f1239">Cannot execute or confirm directly</text>
+
+  <rect x="52" y="554" width="272" height="148" rx="12" fill="#fffbeb" stroke="#f59e0b" stroke-width="2" filter="url(#shadow)"/>
+  <text x="188" y="586" text-anchor="middle" font-family="Inter, Arial, sans-serif" font-size="16" font-weight="700" fill="#78350f">External / Untrusted API</text>
+  <text x="188" y="612" text-anchor="middle" font-family="Inter, Arial, sans-serif" font-size="13" fill="#475569">Open Food Facts REST fallback</text>
+  <text x="188" y="634" text-anchor="middle" font-family="Inter, Arial, sans-serif" font-size="13" fill="#475569">5s timeout, sanitized candidate list</text>
+  <text x="188" y="662" text-anchor="middle" font-family="Inter, Arial, sans-serif" font-size="13" fill="#475569">Local FastEmbed ONNX (.cache/)</text>
+  <text x="188" y="682" text-anchor="middle" font-family="Inter, Arial, sans-serif" font-size="13" fill="#475569">No external credit leak</text>
+
+  <!-- TRUST BOUNDARY LINE -->
+  <line x1="376" y1="60" x2="376" y2="730" stroke="#0f172a" stroke-width="3" stroke-dasharray="10 6"/>
+  <rect x="316" y="330" width="120" height="32" rx="8" fill="#0f172a"/>
+  <text x="376" y="351" text-anchor="middle" font-family="Inter, Arial, sans-serif" font-size="12" font-weight="700" fill="#ffffff">TRUST BOUNDARY</text>
+
+  <!-- DETERMINISTIC PYTHON CONTROL ZONE -->
+  <rect x="404" y="60" width="350" height="670" rx="16" fill="#eff6ff" stroke="#2563eb" stroke-width="2"/>
+  <text x="579" y="88" text-anchor="middle" font-family="Inter, Arial, sans-serif" font-size="16" font-weight="700" fill="#1e40af">PYTHON CONTROL &amp; VERIFICATION LAYER</text>
+
+  <rect x="428" y="112" width="302" height="110" rx="12" fill="#ffffff" stroke="#60a5fa" stroke-width="2" filter="url(#shadow)"/>
+  <text x="579" y="142" text-anchor="middle" font-family="Inter, Arial, sans-serif" font-size="16" font-weight="700" fill="#1e293b">1. Budget &amp; Loop Ceilings</text>
+  <text x="579" y="166" text-anchor="middle" font-family="Inter, Arial, sans-serif" font-size="13" fill="#475569">Steps: max 7 (ReAct) / 12 (Vision)</text>
+  <text x="579" y="186" text-anchor="middle" font-family="Inter, Arial, sans-serif" font-size="13" fill="#475569">Cost ceiling: USD $0.10 / run</text>
+  <text x="579" y="206" text-anchor="middle" font-family="Inter, Arial, sans-serif" font-size="13" fill="#475569">Bounded RAG search (max 3)</text>
+
+  <rect x="428" y="242" width="302" height="120" rx="12" fill="#ffffff" stroke="#60a5fa" stroke-width="2" filter="url(#shadow)"/>
+  <text x="579" y="272" text-anchor="middle" font-family="Inter, Arial, sans-serif" font-size="16" font-weight="700" fill="#1e293b">2. Policy, Schema &amp; Bounds Gates</text>
+  <text x="579" y="296" text-anchor="middle" font-family="Inter, Arial, sans-serif" font-size="13" fill="#475569">Allowlist + Pydantic argument types</text>
+  <text x="579" y="316" text-anchor="middle" font-family="Inter, Arial, sans-serif" font-size="13" fill="#475569">Nutrition bounds (&lt;= 950 kcal/100g)</text>
+  <text x="579" y="336" text-anchor="middle" font-family="Inter, Arial, sans-serif" font-size="13" fill="#475569">Negation-aware injection scope guard</text>
+
+  <rect x="428" y="382" width="302" height="110" rx="12" fill="#fefce8" stroke="#ca8a04" stroke-width="2" filter="url(#shadow)"/>
+  <text x="579" y="412" text-anchor="middle" font-family="Inter, Arial, sans-serif" font-size="16" font-weight="700" fill="#713f12">3. Human Confirmation Gate</text>
+  <text x="579" y="436" text-anchor="middle" font-family="Inter, Arial, sans-serif" font-size="13" fill="#475569">Required for SENSITIVE actions</text>
+  <text x="579" y="456" text-anchor="middle" font-family="Inter, Arial, sans-serif" font-size="13" fill="#475569">(delete_meal_entry, clear_daily_log)</text>
+  <text x="579" y="476" text-anchor="middle" font-family="Inter, Arial, sans-serif" font-size="13" fill="#475569">Displays exact action + date/id scope</text>
+
+  <rect x="428" y="512" width="302" height="96" rx="12" fill="#ffffff" stroke="#60a5fa" stroke-width="2" filter="url(#shadow)"/>
+  <text x="579" y="542" text-anchor="middle" font-family="Inter, Arial, sans-serif" font-size="16" font-weight="700" fill="#1e293b">4. Citation Verifier (citations.py)</text>
+  <text x="579" y="566" text-anchor="middle" font-family="Inter, Arial, sans-serif" font-size="13" fill="#475569">Checks [chunk_id] &amp; [tool:name] in code</text>
+  <text x="579" y="586" text-anchor="middle" font-family="Inter, Arial, sans-serif" font-size="13" fill="#475569">Blocks fake citations -&gt; repair/abstain</text>
+
+  <rect x="428" y="626" width="302" height="82" rx="12" fill="#ffffff" stroke="#60a5fa" stroke-width="2" filter="url(#shadow)"/>
+  <text x="579" y="656" text-anchor="middle" font-family="Inter, Arial, sans-serif" font-size="16" font-weight="700" fill="#1e293b">5. Audit Tracer (tracing.py)</text>
+  <text x="579" y="680" text-anchor="middle" font-family="Inter, Arial, sans-serif" font-size="13" fill="#475569">JSONL traces: latency, tokens, cost, gate</text>
+
+  <!-- TRUSTED EXECUTION ZONE -->
+  <rect x="782" y="60" width="310" height="670" rx="16" fill="#ecfdf5" stroke="#059669" stroke-width="2"/>
+  <text x="937" y="88" text-anchor="middle" font-family="Inter, Arial, sans-serif" font-size="16" font-weight="700" fill="#065f46">EXECUTION &amp; STATE LAYER</text>
+
+  <rect x="804" y="112" width="266" height="128" rx="12" fill="#ffffff" stroke="#34d399" stroke-width="2" filter="url(#shadow)"/>
+  <text x="937" y="142" text-anchor="middle" font-family="Inter, Arial, sans-serif" font-size="16" font-weight="700" fill="#1e293b">Local MCP Servers (stdio)</text>
+  <text x="937" y="168" text-anchor="middle" font-family="Inter, Arial, sans-serif" font-size="13" fill="#475569">Nutrition MCP (mcp_server.py)</text>
+  <text x="937" y="190" text-anchor="middle" font-family="Inter, Arial, sans-serif" font-size="13" fill="#475569">Fitness MCP (fitness_mcp_server.py)</text>
+  <text x="937" y="212" text-anchor="middle" font-family="Inter, Arial, sans-serif" font-size="13" fill="#475569">Aggregated via MCPClientHub</text>
+
+  <rect x="804" y="264" width="266" height="130" rx="12" fill="#ffffff" stroke="#34d399" stroke-width="2" filter="url(#shadow)"/>
+  <text x="937" y="294" text-anchor="middle" font-family="Inter, Arial, sans-serif" font-size="16" font-weight="700" fill="#1e293b">Reproducible RAG Index</text>
+  <text x="937" y="320" text-anchor="middle" font-family="Inter, Arial, sans-serif" font-size="13" fill="#475569">5 Markdown docs -&gt; 41 chunks</text>
+  <text x="937" y="342" text-anchor="middle" font-family="Inter, Arial, sans-serif" font-size="13" fill="#475569">data/rag_index/ (chunks + npy)</text>
+  <text x="937" y="364" text-anchor="middle" font-family="Inter, Arial, sans-serif" font-size="13" fill="#475569">LangGraph StateGraph (graph_agent.py)</text>
+
+  <rect x="804" y="418" width="266" height="128" rx="12" fill="#ffffff" stroke="#34d399" stroke-width="2" filter="url(#shadow)"/>
+  <text x="937" y="448" text-anchor="middle" font-family="Inter, Arial, sans-serif" font-size="16" font-weight="700" fill="#1e293b">VisualSandbox &amp; Logs</text>
+  <text x="937" y="474" text-anchor="middle" font-family="Inter, Arial, sans-serif" font-size="13" fill="#475569">Isolated sandbox state for eval/demo</text>
+  <text x="937" y="496" text-anchor="middle" font-family="Inter, Arial, sans-serif" font-size="13" fill="#475569">Reversible meal_id / workout_id</text>
+  <text x="937" y="518" text-anchor="middle" font-family="Inter, Arial, sans-serif" font-size="13" fill="#475569">logs/DD-MM-YYYY.json</text>
+
+  <rect x="804" y="570" width="266" height="132" rx="12" fill="#ffffff" stroke="#34d399" stroke-width="2" filter="url(#shadow)"/>
+  <text x="937" y="600" text-anchor="middle" font-family="Inter, Arial, sans-serif" font-size="16" font-weight="700" fill="#1e293b">Evaluation &amp; Trace Archive</text>
+  <text x="937" y="626" text-anchor="middle" font-family="Inter, Arial, sans-serif" font-size="13" fill="#475569">Fixed eval sets (eval/*.json)</text>
+  <text x="937" y="648" text-anchor="middle" font-family="Inter, Arial, sans-serif" font-size="13" fill="#475569">37 pytest checks (mocked + isolated)</text>
+  <text x="937" y="670" text-anchor="middle" font-family="Inter, Arial, sans-serif" font-size="13" fill="#475569">Backup replay (stage5_e2e_backup)</text>
+
+  <!-- ARROWS -->
+  <path d="M 324 410 H 428" fill="none" stroke="#475569" stroke-width="2.5" marker-end="url(#arrow)"/>
+  <path d="M 428 300 H 324" fill="none" stroke="#dc2626" stroke-width="2" stroke-dasharray="5 3" marker-end="url(#arrowRed)"/>
+  <path d="M 730 165 H 804" fill="none" stroke="#475569" stroke-width="2.5" marker-end="url(#arrow)"/>
+  <path d="M 730 305 H 804" fill="none" stroke="#475569" stroke-width="2.5" marker-end="url(#arrow)"/>
+  <path d="M 730 438 H 804" fill="none" stroke="#475569" stroke-width="2.5" marker-end="url(#arrow)"/>
+  <path d="M 730 665 H 804" fill="none" stroke="#475569" stroke-width="2.5" marker-end="url(#arrow)"/>
+</svg>

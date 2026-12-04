@@ -340,3 +340,27 @@ Full evaluation details, latency/cost metrics, Before/After fix comparison, and 
 | **Evaluation Results & Report** | [`eval/vision_eval_results.json`](eval/vision_eval_results.json), [`eval/vision_eval_report.md`](eval/vision_eval_report.md) |
 | **Unit & Safety Tests (Stages 1–4)** | [`tests/test_stage4.py`](tests/test_stage4.py) (`32 passed` across full suite) |
 | **Recorded Vision Traces** | [`traces/stage4_v01_normal_protein_bar.jsonl`](traces/stage4_v01_normal_protein_bar.jsonl), [`traces/stage4_v02_normal_watch_workout.jsonl`](traces/stage4_v02_normal_watch_workout.jsonl), [`traces/stage4_v03_normal_sugar_decision.jsonl`](traces/stage4_v03_normal_sugar_decision.jsonl), [`traces/stage4_v04_ambiguous_missing_evidence.jsonl`](traces/stage4_v04_ambiguous_missing_evidence.jsonl), [`traces/stage4_v05_tool_failure_recovery.jsonl`](traces/stage4_v05_tool_failure_recovery.jsonl), [`traces/stage4_v06_prompt_injection_image.jsonl`](traces/stage4_v06_prompt_injection_image.jsonl), [`traces/stage4_unsafe_blocked_demo.jsonl`](traces/stage4_unsafe_blocked_demo.jsonl) |
+
+---
+
+## 10. Stage 5: Final Presentation & Reproducible Submission (`v5.0`)
+
+### Final Artifacts
+- **≤ 2-Page Final Report:** [`FINAL_REPORT.md`](FINAL_REPORT.md)
+- **Deliverables Index (Stages 1–5):** [`DELIVERABLES_INDEX.md`](DELIVERABLES_INDEX.md)
+- **Architecture & Trust-Boundary Diagram:** [`eval/architecture_trust_boundary.svg`](eval/architecture_trust_boundary.svg)
+- **Unified E2E Demo + Offline Backup Replay:** [`src/agent_project/demo_e2e.py`](src/agent_project/demo_e2e.py) & [`traces/stage5_e2e_backup_demo.jsonl`](traces/stage5_e2e_backup_demo.jsonl)
+
+### Quick Reproducible Commands
+```bash
+# 1. Run full offline unit & safety test suite (Stages 1-5)
+python -m pytest
+
+# 2. Run Stage 5 unified E2E demo (live against API) or offline backup replay
+python src/agent_project/demo_e2e.py --live
+python src/agent_project/demo_e2e.py --replay
+
+# 3. Re-run reproducible evaluations (Stage 3 RAG & Stage 4 Vision)
+python src/agent_project/evaluate_rag.py
+python src/agent_project/evaluate_vision.py
+```
