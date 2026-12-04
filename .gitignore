@@ -5,7 +5,7 @@ __pycache__/
 .pytest_cache/
 .ruff_cache/
 .coverage
-htmlcov/
+dwscov/
 dist/
 build/
 *.egg-info/
@@ -13,3 +13,4 @@ traces/history/*
 !traces/.gitkeep
 .cache/
 .vscode
+ver/

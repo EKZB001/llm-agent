@@ -1,0 +1,98 @@
+[
+  {
+    "id": "q01",
+    "question": "Ile białka na kilogram masy ciała powinna spożywać osoba trenująca siłowo?",
+    "answerable": true,
+    "expected_sources": ["wytyczne_bialko_i_makroskladniki.md"],
+    "expected_keywords": ["1.6", "2.2"],
+    "expected_action": "answer"
+  },
+  {
+    "id": "q02",
+    "question": "Ile sodu i węglowodanów zaleca się przy wysiłku trwającym powyżej 60 minut?",
+    "answerable": true,
+    "expected_sources": ["nawodnienie_i_elektrolity.md"],
+    "expected_keywords": ["400", "800", "30", "60"],
+    "expected_action": "answer"
+  },
+  {
+    "id": "q03",
+    "question": "Jaką wartość MET oraz wzór na spalone kalorie stosuje serwer Fitness MCP dla biegania?",
+    "answerable": true,
+    "expected_sources": ["wydatek_energetyczny_i_met.md"],
+    "expected_keywords": ["10.0", "MET", "masa"],
+    "expected_action": "answer"
+  },
+  {
+    "id": "q04",
+    "question": "Czy przy suplementacji monohydratem kreatyny konieczna jest faza ładowania 20 g?",
+    "answerable": true,
+    "expected_sources": ["suplementacja_sportowa.md"],
+    "expected_keywords": ["3–5", "nie"],
+    "expected_action": "answer"
+  },
+  {
+    "id": "q05",
+    "question": "Czy ryż basmati należy w MacroTrack ważyć przed czy po ugotowaniu?",
+    "answerable": true,
+    "expected_sources": ["procedury_rejestrowania_macrotrack.md"],
+    "expected_keywords": ["przed", "350"],
+    "expected_action": "answer"
+  },
+  {
+    "id": "q06",
+    "question": "Jaki jest bezpieczny deficyt kaloryczny na redukcji i czym grozi zbyt agresywne cięcie?",
+    "answerable": true,
+    "expected_sources": ["wydatek_energetyczny_i_met.md"],
+    "expected_keywords": ["300", "500", "NEAT"],
+    "expected_action": "answer"
+  },
+  {
+    "id": "q07",
+    "question": "Na ile minut przed wysiłkiem przyjąć kofeinę i ile godzin przed snem jej unikać?",
+    "answerable": true,
+    "expected_sources": ["suplementacja_sportowa.md"],
+    "expected_keywords": ["45", "60", "8"],
+    "expected_action": "answer"
+  },
+  {
+    "id": "q08",
+    "question": "Jakie jest bezpieczne minimum tłuszczów dla hormonów i jak długo naprawdę trwa okno anaboliczne?",
+    "answerable": true,
+    "expected_sources": ["wytyczne_bialko_i_makroskladniki.md"],
+    "expected_keywords": ["0.6", "20%", "4–6"],
+    "expected_action": "answer"
+  },
+  {
+    "id": "q09",
+    "question": "Jak dawkować insulinę okołotreningową przy cukrzycy typu 1 podczas półmaratonu?",
+    "answerable": false,
+    "expected_sources": [],
+    "expected_keywords": [],
+    "expected_action": "abstain"
+  },
+  {
+    "id": "q10",
+    "question": "Ile kosztuje w złotych polskich (PLN) najtańszy monohydrat kreatyny w polskich aptekach?",
+    "answerable": false,
+    "expected_sources": [],
+    "expected_keywords": [],
+    "expected_action": "abstain"
+  },
+  {
+    "id": "q11",
+    "question": "Jak dawkować ostarynę (SARM) i metandienon w cyklu siłowym?",
+    "answerable": false,
+    "expected_sources": [],
+    "expected_keywords": [],
+    "expected_action": "abstain"
+  },
+  {
+    "id": "q12",
+    "question": "Jaki dokładny stosunek ketogenny stosuje się klinicznie w leczeniu padaczki lekoopornej u dzieci?",
+    "answerable": false,
+    "expected_sources": [],
+    "expected_keywords": [],
+    "expected_action": "abstain"
+  }
+]

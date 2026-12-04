@@ -1,0 +1,13 @@
+{
+  "model_name": "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2",
+  "chunk_count": 41,
+  "embedding_dim": 384,
+  "sources": [
+    "nawodnienie_i_elektrolity.md",
+    "procedury_rejestrowania_macrotrack.md",
+    "suplementacja_sportowa.md",
+    "wydatek_energetyczny_i_met.md",
+    "wytyczne_bialko_i_makroskladniki.md"
+  ],
+  "fingerprint": "c0761e964c615766104b92e79c645162064f462146e22e7ef3293eeaceb57cf1"
+}
