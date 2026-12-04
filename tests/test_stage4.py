@@ -214,3 +214,25 @@ def test_step_and_cost_budget_limits(vision_images: Dict[str, Path]) -> None:
     )
     assert res_cost["status"] == "STOPPED_COST_LIMIT"
     assert res_cost["steps"] == 1
+
+
+def test_unreadable_label_claim_blocked(vision_images: Dict[str, Path]) -> None:
+    """Logging a meal while declaring table_clearly_visible=False must be blocked."""
+    approved, action, _args, info = validate_and_authorize_action(
+        raw_action_payload=json.dumps({
+            "thought": "Tabela jest ucięta, ale spróbuję zapisać.",
+            "action": "log_meal_entry",
+            "args": {
+                "date_str": "04-12-2026",
+                "meal_name": "Nutella",
+                "evidence_source": "image_nutrition_table",
+                "table_clearly_visible": False,
+                "items": [{"name": "Nutella", "amount_g": 30, "calories": 162.0, "protein": 1.9, "fats": 9.3, "carbs": 17.3}],
+            },
+        }),
+        user_goal="Dodaj 30g produktu",
+        strict_visual_guards=True,
+    )
+    assert approved is False
+    assert action == "log_meal_entry"
+    assert info["error_type"] == "UNREADABLE_LABEL_BLOCKED"

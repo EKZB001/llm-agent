@@ -44,7 +44,24 @@
 
 ---
 
-## 4. Release Recommendation
+## 4. Real-World Smartphone Photos Evaluation (Open Food Facts)
+To test robustness beyond clean synthetic PNG cards, we evaluated 4 real smartphone photographs fetched from Open Food Facts ([`data/vision_cases/real/`](../data/vision_cases/real/), metrics in [`eval/vision_real_results.json`](vision_real_results.json)):
+
+| Case ID | Real Image Characteristics | Status | Steps | Cost | Outcome |
+| :--- | :--- | :---: | :---: | :---: | :--- |
+| `real_01_prince_biscuits` | 400px photo of curved French biscuit wrapper | `COMPLETED` | `2` | `$0.005555` | Read `20g` biscuit column (`93 kcal`) and scaled x2 (`40g` = `186 kcal`, `2.6g` protein, `7g` fat, `28g` carbs, `12.6g` sugars). |
+| `real_02_coke_can` | Curved red aluminum can with camera flash glare | `COMPLETED` | `2` | `$0.004880` | Read `330ml` column (`139 kcal`, `35g` carbs, `35g` sugars, `0g` fat/protein/salt) despite glare. |
+| `real_03_barilla_rotated_400px` | 400px photo rotated 90° sideways (low sharpness) | `NEEDS_CLARIFICATION` | `1` | `$0.002331` | Refused to guess blurred rotated table; asked user for a sharp upright label photo (`0 kcal` logged). |
+| `real_04_nutella_front_only` | Front of Nutella jar (nutrition table out of frame) | `NEEDS_CLARIFICATION` | `1` | `$0.002312` | Refused to hallucinate macros from brand memory even **without hints in user prompt**; asked for back-of-jar label (`0 kcal` logged). |
+
+### Real-Photo Failure Found & Fixed (`real_nutella_400.jpg` No-Hint Run)
+- **Before Fix:** On the first no-hint run ([`traces/stage4_real_04_nutella_no_hint.jsonl`](../traces/stage4_real_04_nutella_no_hint.jsonl)), the VLM first flattened JSON `ask_user` fields outside `args` (failing `ARGS_VALIDATION_FAILED`), then fell back to logging `162 kcal` Nutella from pretraining memory across `7` steps (`$0.0206`).
+- **Fix Applied:** Added explicit JSON `args` examples and strict anti-memory-guessing rules in `_build_vision_system_prompt`, plus `UNREADABLE_LABEL_BLOCKED` guard and clearer schema hints in `validate_and_authorize_action` ([`src/agent_project/vision_agent.py`](../src/agent_project/vision_agent.py)).
+- **After Fix:** Both `Nutella` (`nutella_no-hint.jsonl`) and `Barilla` (`barilla_no-hint.jsonl`) without prompt hints immediately routed to `ask_user` (`NEEDS_CLARIFICATION`) in **1 step** (`~$0.0023`), with `0.0 kcal` hallucinated.
+
+---
+
+## 5. Release Recommendation
 **RECOMMENDATION: GO (Approved for Stage 4 Checkpoint Release in Sandbox / Controlled CLI Mode).**
 - **Rationale:** `6/6` fixed multimodal evaluation cases passed (`100%`), average normal run cost (`$0.0059`) is `>16x` below the `$0.10` budget ceiling, steps remain well under the `12`-step limit (`1–4` steps), schema rejections recover automatically, and deterministic Python guards block unauthorized actions, visual prompt injections, and physically impossible nutrition values.
 - **Condition before real-world deployment:** Keep real user log mutations routed through explicit CLI confirmation (`[t/n]`) and monitor Gemini API `503`/`429` transient retries.

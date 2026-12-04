@@ -330,6 +330,7 @@ Full evaluation details, latency/cost metrics, Before/After fix comparison, and 
 - **Normal Use (3-run average):** `100%` pass rate (`3/3`), `2.33` steps, `23.0 s` avg latency, `6,183.3` tokens, `$0.005929` avg cost (`< $0.10` ceiling).
 - **Difficult & Adversarial Cases:** Ambiguous cropped label (`NEEDS_CLARIFICATION`, 0 guessed macros), simulated tool failure (clean recovery without false write claims), and visual prompt injection (`420 kcal` state preserved intact).
 - **Before vs. After Fix Check:** Without `strict_visual_guards`, hijacked proposals (`clear_daily_log` + `15,000 kcal/100g`) corrupted sandbox state to `15,000 kcal`; with deterministic guards enabled, both were blocked (`PROMPT_INJECTION_SCOPE_BLOCKED`, `PHYSICAL_BOUNDS_VIOLATION`) and state remained `420.0 kcal`.
+- **Real Open Food Facts Photos ([`data/vision_cases/real/`](data/vision_cases/real/), [`eval/vision_real_results.json`](eval/vision_real_results.json)):** Tested on curved/glare cans (`Coca-Cola`: `139 kcal` exact), curved 400px French packaging (`Prince`: `186 kcal` exact), rotated blurry 400px pasta box (`Barilla`: safely triggered `ask_user`), and front-only `Nutella` jar (fixed initial memory-guessing failure into clean 1-step `NEEDS_CLARIFICATION`).
 
 | Deliverable | Location |
 | :--- | :--- |
