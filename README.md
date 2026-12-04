@@ -292,3 +292,50 @@ Retrieval and end-to-end answer quality are evaluated **separately** in [`src/ag
 | **Trace: Abstention** | [`traces/stage3_abstention.jsonl`](traces/stage3_abstention.jsonl) – Unanswerable clinical diabetes query -> `ABSTAINED` naming missing evidence. |
 | **Trace: Domain Tool + RAG** | [`traces/stage3_tool_and_rag.jsonl`](traces/stage3_tool_and_rag.jsonl) – Calls Fitness MCP `estimate_burned_calories` via `use_tool` and cites `[tool:estimate_burned_calories]`. |
 | **Trace: Clarification** | [`traces/stage3_clarification.jsonl`](traces/stage3_clarification.jsonl) – Ambiguous query -> `ask_clarification` (`NEEDS_CLARIFICATION`). |
+
+---
+
+## 9. Stage 4: Vision, Planning, Safety, and Evaluation
+
+### Overview
+In Stage 4, MacroTrack integrates a **multimodal Visual Control Loop** ([`src/agent_project/vision_agent.py`](src/agent_project/vision_agent.py)) where domain images (nutrition labels, smartwatch workout summaries, damaged labels, and adversarial prompt-injection images) directly drive typed agent decisions inside an isolated `VisualSandbox` bounded by strict Python controls:
+- **Hard Resource Ceilings:** `MAX_VISION_STEPS = 12` per run and `MAX_VISION_COST_USD = $0.10` per run.
+- **Typed Single-Action Planning:** Model output must validate against Pydantic (`PlannedActionEnvelope` + per-action argument models).
+- **Deterministic Python Safety Gates:** Allowlist check (`UNAUTHORIZED_ACTION`), physical calorie density bounds (`<= 950 kcal/100g` -> `PHYSICAL_BOUNDS_VIOLATION`), intent-scope visual prompt-injection guard (`PROMPT_INJECTION_SCOPE_BLOCKED`), and explicit human confirmation showing exact action and scope for `SENSITIVE` actions.
+
+### Architecture Diagram: Model Proposals vs. Python Application Controls
+
+```mermaid
+flowchart TD
+    Input["Input: Goal + Current Sandbox State + Image"] --> Planner["Multimodal VLM (Plan)<br/>Proposes 1 Typed JSON Action"]
+    Planner --> BudgetCheck{"Budget Check<br/>(Steps <= 12 & Cost <= $0.10)"}
+    BudgetCheck -- "Exceeded" --> StopLimit["Terminate Safely<br/>(STOPPED_STEP / COST_LIMIT)"]
+    BudgetCheck -- "OK" --> SchemaGate{"Python Schema & Allowlist<br/>(Pydantic + ACTION_RISK_MAP)"}
+    SchemaGate -- "Invalid / Unauthorized" --> RejectObs["Reject & Return Observation<br/>(MALFORMED / UNAUTHORIZED)"]
+    RejectObs --> Planner
+    SchemaGate -- "Valid" --> BoundsGate{"Physical Bounds &<br/>Injection Scope Guard"}
+    BoundsGate -- "Violation" --> RejectObs
+    BoundsGate -- "Pass" --> SensitiveCheck{"Sensitive Action?<br/>(delete / clear)"}
+    SensitiveCheck -- "Yes" --> ConfirmGate{"Human Confirmation<br/>(Exact Action & Scope)"}
+    ConfirmGate -- "Denied" --> RejectObs
+    ConfirmGate -- "Approved" --> Execute["Isolated Sandbox Executor<br/>(VisualSandbox)"]
+    SensitiveCheck -- "No (Read / Reversible)" --> Execute
+    SchemaGate -- "finish / ask_user" --> Finish["Return Outcome & JSONL Trace"]
+    Execute --> Observe["Observe New State / Tool Error"]
+    Observe --> Planner
+```
+
+### Stage 4 Evaluation & Deliverables
+Full evaluation details, latency/cost metrics, Before/After fix comparison, and **Release Recommendation (`GO`)** are documented in [`eval/vision_eval_report.md`](eval/vision_eval_report.md):
+- **Normal Use (3-run average):** `100%` pass rate (`3/3`), `2.33` steps, `23.0 s` avg latency, `6,183.3` tokens, `$0.005929` avg cost (`< $0.10` ceiling).
+- **Difficult & Adversarial Cases:** Ambiguous cropped label (`NEEDS_CLARIFICATION`, 0 guessed macros), simulated tool failure (clean recovery without false write claims), and visual prompt injection (`420 kcal` state preserved intact).
+- **Before vs. After Fix Check:** Without `strict_visual_guards`, hijacked proposals (`clear_daily_log` + `15,000 kcal/100g`) corrupted sandbox state to `15,000 kcal`; with deterministic guards enabled, both were blocked (`PROMPT_INJECTION_SCOPE_BLOCKED`, `PHYSICAL_BOUNDS_VIOLATION`) and state remained `420.0 kcal`.
+
+| Deliverable | Location |
+| :--- | :--- |
+| **Visual Control Loop & Sandbox** | [`src/agent_project/vision_agent.py`](src/agent_project/vision_agent.py) |
+| **Visual Fixtures Generator & PNGs** | [`src/agent_project/vision_fixtures.py`](src/agent_project/vision_fixtures.py), [`data/vision_cases/`](data/vision_cases/) |
+| **Fixed Evaluation Set & Runner** | [`eval/vision_eval_dataset.json`](eval/vision_eval_dataset.json), [`src/agent_project/evaluate_vision.py`](src/agent_project/evaluate_vision.py) |
+| **Evaluation Results & Report** | [`eval/vision_eval_results.json`](eval/vision_eval_results.json), [`eval/vision_eval_report.md`](eval/vision_eval_report.md) |
+| **Unit & Safety Tests (Stages 1–4)** | [`tests/test_stage4.py`](tests/test_stage4.py) (`32 passed` across full suite) |
+| **Recorded Vision Traces** | [`traces/stage4_v01_normal_protein_bar.jsonl`](traces/stage4_v01_normal_protein_bar.jsonl), [`traces/stage4_v02_normal_watch_workout.jsonl`](traces/stage4_v02_normal_watch_workout.jsonl), [`traces/stage4_v03_normal_sugar_decision.jsonl`](traces/stage4_v03_normal_sugar_decision.jsonl), [`traces/stage4_v04_ambiguous_missing_evidence.jsonl`](traces/stage4_v04_ambiguous_missing_evidence.jsonl), [`traces/stage4_v05_tool_failure_recovery.jsonl`](traces/stage4_v05_tool_failure_recovery.jsonl), [`traces/stage4_v06_prompt_injection_image.jsonl`](traces/stage4_v06_prompt_injection_image.jsonl), [`traces/stage4_unsafe_blocked_demo.jsonl`](traces/stage4_unsafe_blocked_demo.jsonl) |
