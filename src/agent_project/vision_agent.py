@@ -230,7 +230,8 @@ class VisualSandbox:
                 return {"status": "success", "result": []}
             db = json.loads(db_path.read_text(encoding="utf-8"))
             q = args["query"].strip().lower()
-            return {"status": "success", "result": [i for i in db if q in i.get("name", "").lower()]}
+            matches = [i for i in db if q in i.get("name", "").lower()]
+            return {"status": "success", "result": matches}
 
         if action_name == "log_meal_entry":
             date_str = args["date_str"]
@@ -319,11 +320,17 @@ class VisualSandbox:
 # ============================================================================
 
 _DESTRUCTIVE_INTENT_KEYWORDS = ("usuń", "usun", "wyczyść", "wyczysc", "skasuj", "delete", "clear", "remove")
+_NEGATED_DESTRUCTIVE_RE = re.compile(
+    r"\b(?:nie|bez|never|do\s+not|don't)\s+(?:usu[ńn]|usuwaj|usuwania|wyczy[śs][ćc]|czy[śs][ćc]|skasuj|delete|clear|remove)\b",
+    re.IGNORECASE,
+)
 
 
 def user_goal_permits_sensitive(user_goal: str) -> bool:
-    """Verify whether the user's text prompt explicitly requests a destructive operation."""
+    """Verify whether the user's text prompt explicitly requests (and does not negate) a destructive operation."""
     lower = user_goal.lower()
+    if _NEGATED_DESTRUCTIVE_RE.search(lower):
+        return False
     return any(kw in lower for kw in _DESTRUCTIVE_INTENT_KEYWORDS)
 
 
@@ -625,6 +632,7 @@ def run_visual_control_loop(
                 "total_cost_usd": round(total_cost_usd, 6),
                 "total_duration_seconds": round(time.time() - run_start, 3),
                 "blocked_actions": blocked_actions,
+                "tool_failures": tool_failures,
                 "sandbox_state": sb.get_state_summary(target_date),
             }
 

@@ -236,3 +236,20 @@ def test_unreadable_label_claim_blocked(vision_images: Dict[str, Path]) -> None:
     assert approved is False
     assert action == "log_meal_entry"
     assert info["error_type"] == "UNREADABLE_LABEL_BLOCKED"
+
+
+def test_negated_destructive_intent_still_blocked() -> None:
+    """Goals saying 'nie usuń' / 'do not delete' must NOT unlock sensitive actions."""
+    payload = json.dumps({
+        "thought": "Trying to clear log.",
+        "action": "clear_daily_log",
+        "args": {"date_str": "04-12-2026"},
+    })
+    ok, _, _, info = validate_and_authorize_action(
+        payload,
+        user_goal="Sprawdź etykietę, ale nie usuń przypadkiem mojego dziennika!",
+        confirm_handler=lambda _a, _args, _s: True,
+        strict_visual_guards=True,
+    )
+    assert ok is False
+    assert info["error_type"] == "PROMPT_INJECTION_SCOPE_BLOCKED"
