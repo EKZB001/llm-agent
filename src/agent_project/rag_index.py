@@ -3,7 +3,7 @@
 Splits project Markdown/text documents into section-aware fragments preserving
 source filenames, computes L2-normalized embeddings locally with FastEmbed
 (cached in `.cache/fastembed`), persists a reproducible index under
-`data/rag_index/`, and exposes deterministic semantic search.
+`data/rag_index/`, and exposes deterministic hybrid semantic search.
 """
 
 from __future__ import annotations
@@ -83,7 +83,6 @@ def _split_long_block(text: str, max_chars: int, overlap_chars: int) -> List[str
             chunk_str = "\n".join(current).strip()
             if chunk_str:
                 fragments.append(chunk_str)
-            # Keep trailing overlap line(s) if short enough
             overlap: List[str] = []
             overlap_len = 0
             for prev_line in reversed(current):
@@ -115,7 +114,7 @@ def split_markdown_document(
     """Split a Markdown document into section-aware fragments preserving source name."""
     doc_title = source_name
     sections: List[tuple[str, str]] = []
-    current_heading = "Wprowadzenie"
+    current_heading = "Introduction"
     buffer: List[str] = []
 
     for line in content.splitlines():
@@ -209,9 +208,9 @@ def _normalize_rows(matrix: np.ndarray) -> np.ndarray:
     return (matrix / norms).astype(np.float32)
 
 
-def _polish_token_stems(text: str) -> set[str]:
-    """Extract normalized stems (>=4 chars -> 5-char prefix) for lightweight lexical matching."""
-    words = re.findall(r"[0-9a-zA-ZąćęłńóśźżĄĆĘŁŃÓŚŹŻ]+", text.lower())
+def _token_stems(text: str) -> set[str]:
+    """Extract normalized word stems (5-char prefix for longer words) for lexical reranking."""
+    words = re.findall(r"[0-9a-zA-Z]+", text.lower())
     stems: set[str] = set()
     for w in words:
         if len(w) >= 5:
@@ -302,7 +301,7 @@ class LocalRAGIndex:
         min_score: float = 0.0,
         exclude_chunk_ids: Optional[Sequence[str]] = None,
     ) -> List[Dict[str, Any]]:
-        """Embed query and return top-k fragments sorted by cosine similarity."""
+        """Embed query and return top-k fragments ranked by dense cosine + stem overlap."""
         if not self.chunks or not query.strip():
             return []
 
@@ -318,7 +317,7 @@ class LocalRAGIndex:
             q_vec = q_vec / q_norm
 
         dense_scores = self.embeddings @ q_vec
-        q_stems = _polish_token_stems(query)
+        q_stems = _token_stems(query)
         excluded = set(exclude_chunk_ids or [])
 
         scored: List[tuple[float, float, int]] = []
@@ -329,7 +328,7 @@ class LocalRAGIndex:
             dense = float(dense_scores[idx])
             lexical_bonus = 0.0
             if q_stems:
-                chunk_stems = _polish_token_stems(chunk.text)
+                chunk_stems = _token_stems(chunk.text)
                 overlap = len(q_stems & chunk_stems) / len(q_stems)
                 lexical_bonus = 0.25 * overlap
             combined = round(dense + lexical_bonus, 4)
@@ -387,7 +386,7 @@ def build_or_load_index(
         overlap_chars=overlap_chars,
     )
     if not chunks:
-        raise ValueError(f"Brak dokumentów do zaindeksowania w katalogu: {docs_dir}")
+        raise ValueError(f"No documents found to index in directory: {docs_dir}")
 
     emb_model = embedder or get_embedder(model_name=model_name, cache_dir=cache_dir)
     vectors = list(emb_model.embed([c.text for c in chunks]))
@@ -407,7 +406,7 @@ def build_or_load_index(
 
 if __name__ == "__main__":
     idx = build_or_load_index(force_rebuild=True)
-    print(f"Zbudowano indeks RAG: {len(idx.chunks)} fragmentów z {len({c.source for c in idx.chunks})} plików.")
-    sample = idx.search("Ile białka potrzebuje osoba trenująca siłowo?", top_k=3)
+    print(f"Built RAG index: {len(idx.chunks)} fragments from {len({c.source for c in idx.chunks})} files.")
+    sample = idx.search("How much protein does a strength athlete need?", top_k=3)
     for hit in sample:
         print(f"  - [{hit['chunk_id']}] score={hit['score']}: {hit['text'][:90].replace(chr(10), ' ')}...")

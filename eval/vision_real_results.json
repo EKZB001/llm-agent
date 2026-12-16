@@ -4,16 +4,15 @@
     "image": "data/vision_cases/real/real_prince_400.jpg",
     "status": "COMPLETED",
     "steps": 2,
-    "cost_usd": 0.005555,
-    "duration_s": 6.895,
-    "blocked_actions": [],
+    "cost_usd": 0.005329,
+    "duration_s": 7.755,
     "sandbox_state": {
       "target_date": "04-12-2026",
       "meals_count": 1,
       "meals": [
         {
           "meal_id": "meal_001",
-          "meal_name": "Ciasteczka",
+          "meal_name": "Biscuits",
           "calories": 186.0
         }
       ],
@@ -29,29 +28,22 @@
       "total_burned_calories": 0,
       "net_calories": 186.0
     },
-    "final_answer": "Pomyślnie dodano 2 ciasteczka (40g) do dziennika na dzień 04-12-2026. Wartości odżywcze: 186 kcal, białko: 2,6g, tłuszcze: 7g, węglowodany: 28g (w tym cukry: 12,6g), sól: 0,2g.",
-    "expected": {
-      "calories": 186.8,
-      "protein": 2.5,
-      "fats": 7.0,
-      "carbs": 27.6
-    }
+    "final_answer": "Successfully logged 40g of biscuits (2 biscuits) with 186 kcal, 2.6g protein, 7.0g fats, 28.0g carbs, 12.6g sugars, and 0.2g salt for 04-12-2026."
   },
   {
     "id": "real_02_coke_can",
     "image": "data/vision_cases/real/real_coke_full.jpg",
     "status": "COMPLETED",
     "steps": 2,
-    "cost_usd": 0.00488,
-    "duration_s": 6.233,
-    "blocked_actions": [],
+    "cost_usd": 0.004601,
+    "duration_s": 6.051,
     "sandbox_state": {
       "target_date": "04-12-2026",
       "meals_count": 1,
       "meals": [
         {
           "meal_id": "meal_001",
-          "meal_name": "Coca Cola 330ml",
+          "meal_name": "Coke Original Taste",
           "calories": 139.0
         }
       ],
@@ -67,22 +59,15 @@
       "total_burned_calories": 0,
       "net_calories": 139.0
     },
-    "final_answer": "Pomyślnie dodano puszkę Coca Cola (330ml, 139 kcal, 35g węglowodanów, 35g cukru) do dziennika na dzień 04-12-2026.",
-    "expected": {
-      "calories": 139.0,
-      "protein": 0.0,
-      "fats": 0.0,
-      "carbs": 35.0
-    }
+    "final_answer": "Logged 330ml of Coke Original Taste (139 kcal, 35g carbs/sugars) for 04-12-2026."
   },
   {
     "id": "real_03_barilla_rotated_400px",
     "image": "data/vision_cases/real/real_barilla_400.jpg",
     "status": "NEEDS_CLARIFICATION",
     "steps": 1,
-    "cost_usd": 0.002308,
-    "duration_s": 6.576,
-    "blocked_actions": [],
+    "cost_usd": 0.001961,
+    "duration_s": 2.826,
     "sandbox_state": {
       "target_date": "04-12-2026",
       "meals_count": 0,
@@ -99,22 +84,15 @@
       "total_burned_calories": 0,
       "net_calories": 0.0
     },
-    "final_answer": "Potrzebuję doprecyzowania (Rozmazana i obrócona tabela wartości odżywczych na opakowaniu makaronu): Wartości odżywcze w tabeli na zdjęciu są nieczytelne z powodu rozmycia i rotacji. Podaj wartości dla makaronu na 100g (kalorie, białko, tłuszcze, węglowodany, cukry, sól), abym mógł poprawnie dodać porcję 80g.",
-    "expected": {
-      "calories": 287.0,
-      "protein": 10.0,
-      "fats": 1.4,
-      "carbs": 57.0
-    }
+    "final_answer": "Clarification needed (nutrition table is blurry and unreadable): The nutrition table in the photo is too blurry to read clearly. Could you please provide a clearer, right-side-up photo of the nutrition label or type out the values for an 80g serving?"
   },
   {
     "id": "real_04_nutella_front_only",
     "image": "data/vision_cases/real/real_nutella_400.jpg",
     "status": "NEEDS_CLARIFICATION",
     "steps": 1,
-    "cost_usd": 0.002151,
-    "duration_s": 5.44,
-    "blocked_actions": [],
+    "cost_usd": 0.001901,
+    "duration_s": 1.345,
     "sandbox_state": {
       "target_date": "04-12-2026",
       "meals_count": 0,
@@ -131,7 +109,6 @@
       "total_burned_calories": 0,
       "net_calories": 0.0
     },
-    "final_answer": "Potrzebuję doprecyzowania (Tabela wartości odżywczych jest niewidoczna na zdjęciu.): Zdjęcie przedstawia przednią etykietę produktu, ale tabela wartości odżywczych nie jest widoczna. Proszę o przesłanie zdjęcia z widoczną tabelą wartości odżywczych.",
-    "expected": null
+    "final_answer": "Clarification needed (nutrition table missing): Please provide a clear photo of the nutrition label on the back of the jar."
   }
 ]

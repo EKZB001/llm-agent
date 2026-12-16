@@ -172,13 +172,13 @@ def evaluate_end_to_end(
 
 def main() -> None:
     dataset = json.loads(EVAL_DATASET_PATH.read_text(encoding="utf-8"))
-    index = build_or_load_index()
+    index = build_or_load_index(force_rebuild=True)
 
-    print("=== 1. EWALUACJA RETRIEVALU (FastEmbed) ===")
+    print("=== 1. RETRIEVAL EVALUATION (FastEmbed) ===")
     retrieval_metrics = evaluate_retrieval_only(index, dataset, top_k=4)
     print(json.dumps({k: v for k, v in retrieval_metrics.items() if k != "details"}, indent=2, ensure_ascii=False))
 
-    print("\n=== 2. EWALUACJA ODPOWIEDZI I DECYZJI GRAFU (LangGraph) ===")
+    print("\n=== 2. END-TO-END ANSWER & GRAPH EVALUATION (LangGraph) ===")
     answer_metrics = evaluate_end_to_end(index, dataset)
     print(json.dumps({k: v for k, v in answer_metrics.items() if k != "details"}, indent=2, ensure_ascii=False))
 
@@ -189,7 +189,7 @@ def main() -> None:
         "answer_metrics": answer_metrics,
     }
     EVAL_RESULTS_PATH.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
-    print(f"\nZapisano szczegółowy raport ewaluacji do: {EVAL_RESULTS_PATH}")
+    print(f"\nSaved detailed evaluation report to: {EVAL_RESULTS_PATH}")
 
 
 if __name__ == "__main__":

@@ -1,4 +1,4 @@
-"""Stage 2 tests: typed tools, security policy gates, MCP servers, and multi-step decisions."""
+"""Stage 2 tests: typed tools, security policy gates, MCP policy routing, and multi-step decisions."""
 
 from __future__ import annotations
 import json
@@ -6,21 +6,18 @@ from pathlib import Path
 import anyio
 import pytest
 
+from agent_project.fitness_mcp_server import mcp as fitness_mcp
+from agent_project.mcp_client import MCPClientHub
+from agent_project.mcp_server import mcp as nutrition_mcp, set_mcp_confirm_handler
 from agent_project.policy import (
     ToolCategory,
     execute_tool_with_policy,
     get_tool_category,
-    is_tool_allowed,
 )
 from agent_project.tools import (
-    clear_daily_log,
-    delete_meal_entry,
     log_meal_entry,
     read_daily_log,
 )
-from agent_project.mcp_server import mcp as nutrition_mcp
-from agent_project.fitness_mcp_server import mcp as fitness_mcp
-from agent_project.mcp_client import MCPClientHub
 from mcp import Client
 
 
@@ -45,13 +42,11 @@ def test_policy_blocks_unauthorized_tool() -> None:
 
 
 def test_policy_validates_pydantic_arguments() -> None:
-    """Arguments violating Pydantic schema (e.g. invalid date or empty query) must be rejected."""
-    # Invalid date regex (should be DD-MM-YYYY)
+    """Arguments violating Pydantic schema (e.g., invalid date or empty query) must be rejected."""
     bad_date_res = execute_tool_with_policy("read_daily_log", '{"date_str": "2026/10/24"}')
     assert bad_date_res["status"] == "error"
     assert bad_date_res["error_type"] == "VALIDATION_FAILED"
 
-    # Empty query string
     empty_query_res = execute_tool_with_policy("lookup_local_food", '{"query": ""}')
     assert empty_query_res["status"] == "error"
     assert empty_query_res["error_type"] == "VALIDATION_FAILED"
@@ -62,19 +57,16 @@ def test_policy_validates_pydantic_arguments() -> None:
 # ============================================================================
 
 def test_reversible_write_and_sensitive_delete(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Verify log_meal_entry creates a unique meal_id, and delete_meal_entry reverses it.
-    Also verify confirmation denial blocks deletion, while approval permits it.
-    """
+    """Verify log_meal_entry creates a unique meal_id, and delete_meal_entry reverses it."""
     monkeypatch.setattr("agent_project.tools.LOGS_DIR", tmp_path)
     test_date = "15-11-2026"
 
-    # Step 1: Log a meal (reversible write)
     write_args = json.dumps({
         "date_str": test_date,
-        "meal_name": "Kolacja: Twaróg z rzodkiewką",
+        "meal_name": "Dinner: Low-fat Quark with Radish",
         "items": [
             {
-                "name": "twaróg chudy",
+                "name": "low-fat quark",
                 "amount_g": 200,
                 "calories": 170.0,
                 "protein": 36.0,
@@ -89,33 +81,23 @@ def test_reversible_write_and_sensitive_delete(tmp_path: Path, monkeypatch: pyte
     meal_id = log_res["result"]["meal_id"]
     assert meal_id.startswith("meal_")
 
-    # Verify log state on disk
     day_state = read_daily_log(test_date)
     assert len(day_state["meals"]) == 1
     assert day_state["daily_totals"]["calories"] == 170.0
 
-    # Step 2: Attempt deletion with human confirmation DENIED
     del_args = json.dumps({"date_str": test_date, "meal_id": meal_id})
     deny_res = execute_tool_with_policy("delete_meal_entry", del_args, confirm_handler=lambda _tool, _args: False)
-
     assert deny_res["status"] == "confirmation_denied"
-    # State MUST be unchanged!
-    day_state_after_deny = read_daily_log(test_date)
-    assert len(day_state_after_deny["meals"]) == 1
+    assert len(read_daily_log(test_date)["meals"]) == 1
 
-    # Step 3: Attempt deletion with human confirmation APPROVED
     approve_res = execute_tool_with_policy("delete_meal_entry", del_args, confirm_handler=lambda _tool, _args: True)
-
     assert approve_res["status"] == "success"
     assert approve_res["result"]["remaining_meals_count"] == 0
-    # State is now reversed
-    day_state_after_approve = read_daily_log(test_date)
-    assert len(day_state_after_approve["meals"]) == 0
-    assert day_state_after_approve["daily_totals"]["calories"] == 0.0
+    assert read_daily_log(test_date)["daily_totals"]["calories"] == 0.0
 
 
 # ============================================================================
-# 3. TESTS FOR MCP SERVERS (NUTRITION & FITNESS)
+# 3. TESTS FOR MCP SERVERS & POLICY ENFORCEMENT THROUGH MCP
 # ============================================================================
 
 def test_nutrition_mcp_server() -> None:
@@ -129,13 +111,86 @@ def test_nutrition_mcp_server() -> None:
             assert "log_meal" in tool_names
             assert "delete_meal" in tool_names
 
-            # Call lookup_food through MCP
-            res = await client.call_tool("lookup_food", {"query": "kurczak"})
+            res = await client.call_tool("lookup_food", {"query": "chicken"})
             assert len(res.content) >= 1
             item0 = json.loads(res.content[0].text)
             assert isinstance(item0, dict)
-            assert "kurczak" in item0["name"].lower()
+            assert "chicken" in item0["name"].lower()
             assert "calories" in item0
+
+    anyio.run(run)
+
+
+def test_mcp_server_delete_meal_enforces_confirmation_policy(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Direct delete_meal calls via Nutrition MCP must enforce human confirmation policy."""
+    monkeypatch.setattr("agent_project.tools.LOGS_DIR", tmp_path)
+    test_date = "16-12-2026"
+    logged = log_meal_entry(
+        date_str=test_date,
+        meal_name="Snack: Skyr",
+        items=[{"name": "natural skyr", "amount_g": 150, "calories": 99.0, "protein": 18.0, "fats": 0.0, "carbs": 5.7}],
+    )
+    meal_id = logged["meal_id"]
+
+    async def run():
+        try:
+            async with Client(nutrition_mcp) as client:
+                # 1. Non-interactive default / denied confirmation must block deletion
+                set_mcp_confirm_handler(lambda _tool, _args: False)
+                deny_res = await client.call_tool("delete_meal", {"date_str": test_date, "meal_id": meal_id})
+                deny_data = json.loads(deny_res.content[0].text)
+                assert deny_data["status"] == "confirmation_denied"
+                assert len(read_daily_log(test_date)["meals"]) == 1
+
+                # 2. Approved confirmation permits deletion
+                set_mcp_confirm_handler(lambda _tool, _args: True)
+                ok_res = await client.call_tool("delete_meal", {"date_str": test_date, "meal_id": meal_id})
+                ok_data = json.loads(ok_res.content[0].text)
+                assert ok_data["status"] == "success"
+                assert len(read_daily_log(test_date)["meals"]) == 0
+        finally:
+            set_mcp_confirm_handler(None)
+
+    anyio.run(run)
+
+
+def test_mcp_hub_delete_meal_enforces_confirmation_policy(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """MCPClientHub.call_tool('delete_meal', ...) must enforce confirm_handler rather than bypassing it."""
+    monkeypatch.setattr("agent_project.tools.LOGS_DIR", tmp_path)
+    test_date = "16-12-2026"
+    logged = log_meal_entry(
+        date_str=test_date,
+        meal_name="Snack: Chicken",
+        items=[{"name": "chicken breast", "amount_g": 100, "calories": 165.0, "protein": 31.0, "fats": 3.6, "carbs": 0.0}],
+    )
+    meal_id = logged["meal_id"]
+
+    async def run():
+        hub = MCPClientHub()
+        hub.register_server("nutrition", nutrition_mcp)
+        await hub.initialize_tools()
+
+        deny_res = await hub.call_tool(
+            "delete_meal",
+            json.dumps({"date_str": test_date, "meal_id": meal_id}),
+            confirm_handler=lambda _t, _a: False,
+        )
+        assert deny_res["status"] == "confirmation_denied"
+        assert len(read_daily_log(test_date)["meals"]) == 1
+
+        allow_res = await hub.call_tool(
+            "delete_meal",
+            json.dumps({"date_str": test_date, "meal_id": meal_id}),
+            confirm_handler=lambda _t, _a: True,
+        )
+        assert allow_res["status"] == "success"
+        assert len(read_daily_log(test_date)["meals"]) == 0
 
     anyio.run(run)
 
@@ -146,23 +201,26 @@ def test_fitness_mcp_server(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> 
 
     async def run():
         async with Client(fitness_mcp) as client:
-            # 1. Exact sport match (bieganie, MET 10.0, 75kg * 10 * 30/60 = 375 kcal)
-            res1 = await client.call_tool("estimate_burned_calories", {"activity": "bieganie", "duration_minutes": 30})
+            res1 = await client.call_tool("estimate_burned_calories", {"activity": "running", "duration_minutes": 30})
             data1 = json.loads(res1.content[0].text)
             assert data1["burned_calories"] == 375.0
             assert data1["match_type"] == "exact_sport_match"
 
-            # 2. Unknown sport fallback (e.g. padel with high intensity, MET 10.0 -> 375 kcal, moderate MET 6.0 -> 225 kcal)
-            res2 = await client.call_tool("estimate_burned_calories", {"activity": "nieznana_gra_xyz", "duration_minutes": 30, "intensity": "moderate"})
+            res2 = await client.call_tool(
+                "estimate_burned_calories",
+                {"activity": "unknown_sport_xyz", "duration_minutes": 30, "intensity": "moderate"},
+            )
             data2 = json.loads(res2.content[0].text)
             assert data2["burned_calories"] == 225.0
             assert data2["match_type"] == "intensity_fallback"
 
-            # 3. Log workout through MCP
-            res3 = await client.call_tool("log_workout", {"date_str": "20-11-2026", "activity": "basen", "duration_minutes": 45})
+            res3 = await client.call_tool(
+                "log_workout",
+                {"date_str": "20-11-2026", "activity": "swimming", "duration_minutes": 45},
+            )
             data3 = json.loads(res3.content[0].text)
             assert data3["status"] == "success"
-            assert data3["workout_entry"]["activity"] == "basen"
+            assert data3["workout_entry"]["activity"] == "swimming"
 
     anyio.run(run)
 
@@ -177,12 +235,10 @@ def test_mcp_client_hub_orchestration() -> None:
         tools = await hub.initialize_tools()
         names = [t["function"]["name"] for t in tools]
 
-        # Verify tools from both servers were unified
         assert "lookup_food" in names
         assert "estimate_burned_calories" in names
 
-        # Call fitness tool via hub
-        res = await hub.call_tool("estimate_burned_calories", '{"activity": "rower", "duration_minutes": 60}')
+        res = await hub.call_tool("estimate_burned_calories", '{"activity": "cycling", "duration_minutes": 60}')
         assert res["status"] == "success"
         assert res["result"]["burned_calories"] > 0
 

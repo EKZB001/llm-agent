@@ -1,40 +1,43 @@
 # MacroTrack: Bounded Nutrition & Macro Logger Agent
 
-## 1. Project Overview
-MacroTrack is a lightweight, autonomous CLI agent designed to eliminate the friction of manually logging meals and macronutrients (protein, fats, carbohydrates, and calories). Instead of clicking through commercial apps, the user provides a natural language description of what they ate (e.g., *"I just ate 200g of chicken breast and 50g of rice"*), and the agent autonomously:
-1. Reads the current daily log file for the specified date (`DD-MM-YYYY.json`).
-2. Checks macronutrient values against a local reference database.
-3. If an item is missing locally, queries the public **Open Food Facts API** as a fallback.
-4. Calculates proportional values based on serving size, adds them to the cumulative daily totals, and writes the updated log.
-5. Emits a structured audit trace of every reasoning step, tool call, token cost, and execution latency to `trace.jsonl`.
+> **Author:** Eryk Zerbin | **Album Number:** 494651
 
-This workflow deliberately requires a multi-step agentic loop: tool outputs (such as a cache miss on an ingredient or existing totals in the daily log) directly determine the agent's next action.
+## 1. Project Overview
+MacroTrack is an autonomous, bounded CLI and multimodal agent designed to eliminate the friction of manually logging meals, workouts, and sports-nutrition guidance. Instead of clicking through commercial apps, the user provides natural-language meal/exercise descriptions, product photos, or sports-nutrition questions, and the agent autonomously:
+1. Reads the current daily log file for the target date (`DD-MM-YYYY.json`).
+2. Checks macronutrient values against a local reference database (`data/nutrition_db.json`).
+3. If an item is missing locally, queries the public **Open Food Facts API** as a fallback.
+4. Scales serving sizes, logs meals/workouts reversibly, and enforces Python security policies (including MCP confirmation gates and visual safety checks).
+5. Emits a structured JSONL audit trace of every reasoning step, tool call, token cost, and execution latency to `traces/trace.jsonl`.
+
+This workflow deliberately requires a multi-step agentic loop: tool outputs (such as a cache miss on an ingredient, policy denial, insufficient RAG evidence, or visual label checks) directly determine the agent's next action.
 
 ---
 
 ## 2. Target User & Example Requests
 
-* **Target User:** Individuals tracking calorie and macronutrient intake who want to log food using one-line natural language commands in a terminal without navigating complex mobile interfaces.
+* **Target User:** Active individuals tracking daily calorie intake, macronutrients, burned workout calories, and sports-nutrition guidelines from a terminal without navigating complex mobile interfaces.
 * **Example Prompts:**
   > *"Today is 10-10-2026. For lunch I had 200g of chicken breast, 80g of basmati rice, and 15g of olive oil. Check my existing log and update my totals."*  
-  > *"I just had 150g of natural skyr. Add it to today."* (where skyr is absent from the local database and must be fetched from the API).
+  > *"I just had 150g of natural skyr. Add it to today."* (where skyr is absent from the local database and fetched from Open Food Facts).  
+  > *"I ate the 60g protein bar shown in the photo and ran for 45 minutes. Log both and check post-workout protein & hydration rules."*
 
 ---
 
 ## 3. Success Criteria (Definition of Done)
 
 A run is considered successful when all of the following conditions are met:
-1. **Multi-Step Grounding:** The model does not hallucinate nutritional values; it retrieves them exclusively from the local database or the external API.
-2. **State Continuity & Accumulation:** New meals are appended to the `meals` array, and `daily_totals` in `logs/DD-MM-YYYY.json` accurately reflects the cumulative sum of prior entries plus the new meal.
-3. **Fallback Handling (Cache Miss):** When an ingredient is missing from the local file, the agent does not fail; it queries Open Food Facts and caches the newly fetched item in `data/nutrition_db.json`.
-4. **Bounded Execution:** The agent loop is strictly constrained by a hard step limit (`MAX_STEPS = 6`). If an unresolvable issue occurs, it halts with a descriptive error.
-5. **Deterministic Auditing:** Every decision loop iteration appends a record to `trace.jsonl` detailing latency, token counts, estimated USD cost, and tool inputs/outputs.
+1. **Multi-Step Grounding:** Nutritional values and guidelines come exclusively from `nutrition_db.json`, Open Food Facts, legible product photos, or verified FastEmbed RAG chunks without hallucination.
+2. **State Continuity & Accumulation:** New meals and workouts accumulate accurately in `logs/DD-MM-YYYY.json` and `data/workouts.json` (or `VisualSandbox` during evaluation).
+3. **Fallback Handling (Cache Miss):** When an ingredient is missing locally, the agent queries Open Food Facts and caches it via `cache_food_item`.
+4. **Bounded Execution:** Execution is strictly constrained by hard step (`MAX_STEPS = 7` for ReAct, `MAX_VISION_STEPS = 12` for Vision) and cost (`$0.10` per vision run) ceilings.
+5. **Deterministic Policy & Auditing:** Every step logs latency, token counts, and estimated USD cost to `trace.jsonl`, and sensitive deletions require explicit Python confirmation.
 
 ---
 
 ## 4. Decision Loop Architecture
 
-The agent follows the ReAct pattern (Reason --> Act --> Observe):
+The Stage 1 ReAct agent follows the Reason -> Act -> Observe cycle:
 
 ```text
 [User Prompt]
@@ -63,7 +66,7 @@ The agent follows the ReAct pattern (Reason --> Act --> Observe):
 └──────────────┘
       │
       ▼
-┌──────────────┐      Tool Call: save_daily_log
+┌──────────────┐      Tool Call: log_meal_entry / save_daily_log
 │  Agent Loop  │ ───────────────────────────────────► Scale portions, aggregate macros,
 └──────────────┘ ◄─────────────────────────────────── and save to logs/DD-MM-YYYY.json
       │
@@ -76,7 +79,7 @@ The agent follows the ReAct pattern (Reason --> Act --> Observe):
 ## 5. Setup & Usage Instructions
 
 ### Prerequisites
-* Python 3.12+ (or 3.14)
+* Python 3.12+ (tested on Python 3.14.5)
 * Git
 
 ### Installation
@@ -97,11 +100,11 @@ The agent follows the ReAct pattern (Reason --> Act --> Observe):
    ```bash
    pip install -e .
    # or:
-   pip install openai python-dotenv pydantic pytest mcp langgraph fastembed
+   pip install openai python-dotenv pydantic pytest mcp langgraph fastembed pillow
    ```
 
 ### Configuration
-Create a `.env` file in the root directory (based on `.env.example`):
+Create a `.env` file in the root directory:
 ```env
 MODEL_API_KEY=your_google_ai_studio_api_key
 MODEL_BASE_URL=https://generativelanguage.googleapis.com/v1beta/openai/
@@ -110,13 +113,13 @@ MODEL_PROVIDER=google-ai-studio
 ```
 
 ### Running the Agent
-* **Interactive mode (terminal prompt):**
+* **Interactive ReAct CLI mode:**
   ```bash
   python src/agent_project/agent.py
   ```
-* **Command-line argument mode:**
+* **Direct CLI argument mode:**
   ```bash
-  python src/agent_project/agent.py "Zjadłem 200g piersi z kurczaka i 50g ryżu basmati"
+  python src/agent_project/agent.py "I ate 200g of chicken breast and 50g of basmati rice"
   ```
 
 ### Running Tests
@@ -134,9 +137,9 @@ All requirements specified for the Stage 1 Checkpoint are verified and reproduci
 | Requirement | Implementation & Location |
 | :--- | :--- |
 | **Project Description** | Sections 1–4 above (Problem, Persona, DoD, Architecture). |
-| **Runnable Loop** | [`src/agent_project/agent.py`](src/agent_project/agent.py) with bounded steps (`MAX_STEPS = 7`). |
+| **Runnable Loop** | [`src/agent_project/agent.py`](src/agent_project/agent.py) with bounded steps (`MAX_STEPS = 7`) and injectable `client` for mock-client full-loop tests. |
 | **Checks for Tool Requests** | Implemented in `execute_tool_call` (validates function registry, argument decoding, and runtime errors). |
-| **Repeatable Mock Tests** | 10 unit tests in [`tests/test_agent.py`](tests/test_agent.py) covering tools, error safeguards, and trace formatting. |
+| **Repeatable Mock Tests** | `12` unit tests in [`tests/test_agent.py`](tests/test_agent.py) covering individual tools, error safeguards, trace formatting, and full multi-step `run_agent_loop` execution with a mocked OpenAI client. |
 | **Setup Instructions** | Section 5 above. |
 | **Required Trace Metadata** | Every JSONL record includes: `model_provider`, `model`, `tokens`, `estimated_cost_usd`, `response_time_seconds`. |
 | **Successful Run Trace** | [`traces/successful_run.jsonl`](traces/successful_run.jsonl) – Goal achieved, meals resolved & saved (`status: COMPLETED`). |
@@ -148,13 +151,11 @@ All requirements specified for the Stage 1 Checkpoint are verified and reproduci
 ## 7. Stage 2: Tool Calling, Security Policy & MCP Servers
 
 ### Overview
-In Stage 2, MacroTrack transitions from standalone hardcoded functions to an enterprise-grade agent architecture:
+In Stage 2, MacroTrack enforces deterministic application control over tool execution and exposes domain capabilities over MCP:
 1. **Three Tool Kinds:** Explicit classification into Read-Only, Reversible Write, and Sensitive operations.
-2. **Python Security Policy Gate (`policy.py`):** The Python application maintains full deterministic authority over what actually runs. The LLM cannot fake confirmation; sensitive operations physically invoke a human approval prompt (`[t/n]`).
-3. **Local MCP Servers:** Two independent MCP servers run over standard `stdio` without external databases or Docker:
-   - **Nutrition MCP Server (`src/agent_project/mcp_server.py`):** Reuses the exact nutrition functions (`lookup_food`, `read_log`, `log_meal`, `delete_meal`).
-   - **Fitness MCP Server (`src/agent_project/fitness_mcp_server.py`):** Calculates physical activity calorie burn using sports science MET formulas (`estimate_burned_calories`, `log_workout`, `get_daily_workouts`).
-4. **Multi-MCP Client Hub (`src/agent_project/mcp_client.py`):** Aggregates tools from both MCP servers and executes multi-tool goals.
+2. **Python Security Policy Gate (`policy.py`):** Deterministic Python code holds execution authority. Sensitive operations (`delete_meal_entry`, `clear_daily_log`, and MCP `delete_meal`) cannot bypass validation or human confirmation (`[y/n]`).
+3. **Local MCP Servers (No Bypass):** Both [`src/agent_project/mcp_server.py`](src/agent_project/mcp_server.py) and [`src/agent_project/mcp_client.py`](src/agent_project/mcp_client.py) route Nutrition MCP tools (`lookup_food`, `read_log`, `log_meal`, `delete_meal`) through `execute_tool_with_policy` (`policy.py`), while [`src/agent_project/fitness_mcp_server.py`](src/agent_project/fitness_mcp_server.py) provides MET calorie estimation and workout logging over `stdio`.
+4. **Multi-MCP Client Hub (`src/agent_project/mcp_client.py`):** Aggregates tools from both MCP servers and propagates `confirm_handler` safely through MCP calls.
 
 ### Architecture Diagram (Model Request vs. Python Application Control)
 
@@ -168,18 +169,18 @@ flowchart TD
         AuthCheck{"1. Is Tool Allowed?"}
         SchemaVal{"2. Pydantic Schema Valid?"}
         RiskCheck{"3. Risk Classification"}
-        ConfirmGate{"4. Human Confirmation Gate<br/>(Interactive CLI Prompt [t/n])"}
+        ConfirmGate{"4. Human Confirmation Gate<br/>(Interactive CLI Prompt [y/n])"}
     end
 
     subgraph Actions["Execution Layer"]
-        ReadOnlyAction["Execute Read-Only<br/>(e.g., lookup_food, read_log)"]
-        ReversibleWrite["Execute Reversible Write<br/>(e.g., log_meal_entry with meal_id)"]
-        SensitiveAction["Execute Sensitive Tool<br/>(e.g., delete_meal_entry)"]
+        ReadOnlyAction["Execute Read-Only<br/>(lookup_food, read_log, MET)"]
+        ReversibleWrite["Execute Reversible Write<br/>(log_meal_entry with meal_id)"]
+        SensitiveAction["Execute Sensitive Tool<br/>(delete_meal / delete_meal_entry)"]
         AbortAction["Return confirmation_denied<br/>(Operation aborted safely)"]
     end
 
     subgraph MCPServers["Local MCP Servers (stdio transport)"]
-        NutrMCP["Nutrition MCP Server<br/>(mcp_server.py)"]
+        NutrMCP["Nutrition MCP Server<br/>(mcp_server.py -> policy.py)"]
         FitMCP["Fitness MCP Server<br/>(fitness_mcp_server.py)"]
     end
 
@@ -194,7 +195,7 @@ flowchart TD
     RiskCheck -->|"SENSITIVE"| ConfirmGate
 
     ConfirmGate -- "User: [n] (Denied)" --> AbortAction
-    ConfirmGate -- "User: [t/y] (Approved)" --> SensitiveAction
+    ConfirmGate -- "User: [y] (Approved)" --> SensitiveAction
 
     ReadOnlyAction --> NutrMCP
     ReversibleWrite --> NutrMCP
@@ -210,9 +211,9 @@ flowchart TD
 
 | Tool Kind | Function Name | Risk Level | Required Control in Code |
 | :--- | :--- | :--- | :--- |
-| **Read-Only** | `lookup_local_food`<br>`read_daily_log`<br>`query_open_food_facts`<br>`estimate_burned_calories` | Zero side effects | Name check + Pydantic argument type validation. |
-| **Reversible Write** | `log_meal_entry`<br>`cache_food_item`<br>`log_workout`<br>`save_daily_log` | Modifies state, but reversible | State validation, generates unique `meal_id`/`workout_id` allowing rollback. |
-| **Sensitive** | `delete_meal_entry`<br>`clear_daily_log` | High risk / Destructive | **Human-in-the-Loop Confirmation Gate**: Execution is blocked until user explicitly confirms (`[t/n]`). |
+| **Read-Only** | `lookup_local_food`, `read_daily_log`, `query_open_food_facts`, `estimate_burned_calories` | Zero side effects | Name check + Pydantic argument type validation. |
+| **Reversible Write** | `log_meal_entry`, `cache_food_item`, `log_workout`, `save_daily_log` | Modifies state reversibly | State validation, generates unique `meal_id`/`workout_id` allowing rollback. |
+| **Sensitive** | `delete_meal_entry`, `clear_daily_log`, MCP `delete_meal` | High risk / Destructive | **Human-in-the-Loop Confirmation Gate**: Execution is blocked until user explicitly confirms (`[y/n]`). |
 
 ### Stage 2 Checkpoint Deliverables
 
@@ -220,25 +221,23 @@ flowchart TD
 | :--- | :--- |
 | **Three Typed Tools** | Defined with Pydantic in [`src/agent_project/tools.py`](src/agent_project/tools.py) and [`src/agent_project/policy.py`](src/agent_project/policy.py). |
 | **Security Control Layer** | [`src/agent_project/policy.py`](src/agent_project/policy.py) validates names, arguments, and prompts confirmation. |
-| **Local MCP Server** | [`src/agent_project/mcp_server.py`](src/agent_project/mcp_server.py) exposes tools over MCP without code duplication. |
+| **Policy-Guarded MCP Server & Hub** | [`src/agent_project/mcp_server.py`](src/agent_project/mcp_server.py) and [`src/agent_project/mcp_client.py`](src/agent_project/mcp_client.py) route every MCP call through `execute_tool_with_policy`. |
 | **Secondary MCP Server (Fitness)** | [`src/agent_project/fitness_mcp_server.py`](src/agent_project/fitness_mcp_server.py) provides MET calorie calculations. |
-| **Deterministic Tests** | 17 unit tests in [`tests/test_agent.py`](tests/test_agent.py) and [`tests/test_stage2.py`](tests/test_stage2.py) (`17 passed in 1.56s`). |
-| **Trace: Confirmation Denied** | [`traces/stage2_confirmation_denied.jsonl`](traces/stage2_confirmation_denied.jsonl) – Model attempts meal deletion, user denies, model adapts and preserves state. |
-| **Trace: Confirmation Approved** | [`traces/stage2_confirmation_approved.jsonl`](traces/stage2_confirmation_approved.jsonl) – User approves deletion, meal is removed, totals recalculated. |
-| **Trace: Multi-MCP Run** | [`traces/stage2_multi_mcp_run.jsonl`](traces/stage2_multi_mcp_run.jsonl) – Agent queries Fitness MCP + Nutrition MCP to compute net daily balance. |
+| **Deterministic Tests** | `9` tests in [`tests/test_stage2.py`](tests/test_stage2.py) verifying policy gates, MCP direct `delete_meal` denial/approval, and hub orchestration. |
+| **Stage 2 Traces** | [`traces/stage2_confirmation_denied.jsonl`](traces/stage2_confirmation_denied.jsonl), [`traces/stage2_confirmation_approved.jsonl`](traces/stage2_confirmation_approved.jsonl), [`traces/stage2_multi_mcp_run.jsonl`](traces/stage2_multi_mcp_run.jsonl). |
 
 ---
 
 ## 8. Stage 3: State, Memory, RAG, and Execution Graphs
 
 ### Overview
-In Stage 3, MacroTrack adds an **evidence-grounded RAG workflow built with LangGraph and local FastEmbed embeddings**, ensuring every knowledge-base answer is verified against retrieved sources and that the agent explicitly abstains or asks for clarification rather than hallucinating:
-1. **Domain Knowledge Base (`docs/`):** 5 Markdown documents covering protein/macronutrient targets, hydration & electrolytes, MET energy expenditure, evidence-based sports supplementation, and MacroTrack logging/safety rules.
-2. **Local Embeddings & Reproducible Index (`src/agent_project/rag_index.py`):** Splits documents into `41` section-aware chunks preserving `source` and `chunk_id`, embeds locally using FastEmbed (`sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2`) cached under `.cache/fastembed/`, persists vectors under [`data/rag_index/`](data/rag_index/), and combines dense cosine similarity with Polish stem overlap reranking.
-3. **Explicit LangGraph State Machine (`src/agent_project/graph_agent.py`):** Graph transitions depend dynamically on retrieved evidence; the agent can choose **answer**, **search_again** (`bounded_search`), **use_tool** (read-only MacroTrack/Fitness MCP tools), **ask_user** (`ask_clarification`), or **abstain** (naming missing evidence).
-4. **Deterministic Citation Gate (`src/agent_project/citations.py`):** Python code validates every `[chunk_id]`, `[source]`, or `[tool:name]` reference strictly against `retrieved_chunks` and `tool_observations` in graph state; unverified or missing citations trigger `repair_or_abstain` so fabricated sources never reach the user.
+In Stage 3, MacroTrack adds an **evidence-grounded RAG workflow built with LangGraph and local FastEmbed embeddings**:
+1. **English Domain Knowledge Base (`docs/`):** 5 Markdown documents covering protein/macronutrient targets, hydration & electrolytes, MET energy expenditure, evidence-based sports supplementation, and MacroTrack logging/safety rules.
+2. **Local Embeddings & Reproducible Index (`src/agent_project/rag_index.py`):** Splits documents into `40` section-aware chunks preserving `source` and `chunk_id`, embeds locally using FastEmbed (`sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2`) cached under `.cache/fastembed/`, persists vectors under [`data/rag_index/`](data/rag_index/), and combines dense cosine similarity with lexical stem overlap reranking.
+3. **Explicit LangGraph State Machine (`src/agent_project/graph_agent.py`):** Graph transitions depend dynamically on retrieved evidence (`answer`, `bounded_search`, `execute_domain_tool`, `ask_clarification`, `abstain`).
+4. **Deterministic Citation Gate (`src/agent_project/citations.py`):** Python validates every `[chunk_id]`, `[source]`, or `[tool:name]` reference strictly against `retrieved_chunks` and `tool_observations` in graph state.
 
-### LangGraph Execution Graph (Exported from Compiled Graph)
+### LangGraph Execution Graph
 
 ```mermaid
 flowchart TD
@@ -261,85 +260,48 @@ flowchart TD
 ```
 
 ### Running Stage 3 RAG Graph & Evaluation
-* **CLI RAG Query:**
-  ```bash
-  python src/agent_project/graph_agent.py "Ile białka na kilogram masy ciała powinienem jeść przy treningu siłowym?"
-  # or via main CLI flag:
-  python src/agent_project/agent.py --rag "Ile sodu potrzeba przy wysiłku powyżej 60 minut?"
-  ```
-* **Rebuild Local Reproducible Index:**
-  ```bash
-  python src/agent_project/rag_index.py
-  ```
-* **Run Retrieval + End-to-End Evaluation (12 questions):**
-  ```bash
-  python src/agent_project/evaluate_rag.py
-  ```
+```bash
+python src/agent_project/graph_agent.py "How many grams of protein per kg of body weight should a strength athlete eat?"
+python src/agent_project/agent.py --rag "How much sodium is recommended for workouts over 60 minutes?"
+python src/agent_project/rag_index.py
+python src/agent_project/evaluate_rag.py
+```
 
 ### Stage 3 Evaluation Summary & Deliverables
-Retrieval and end-to-end answer quality are evaluated **separately** in [`src/agent_project/evaluate_rag.py`](src/agent_project/evaluate_rag.py) over `12` questions (`8` answerable + `4` intentionally unanswerable; full analysis in [`eval/eval_report.md`](eval/eval_report.md)):
-- **Retrieval Quality (Pure Dense Baseline -> Hybrid FastEmbed + Polish Stems):** `Hit@1` improved from `0.75` to **`1.00`**, `MRR` improved from `0.875` to **`1.00`**, `Hit@4` = **`1.00`**.
-- **Answer & Graph Quality:** `Answerable Rate` = **`1.00`** (8/8), `Verified Citation Validity` = **`1.00`** (8/8), `Fact Coverage` = **`1.00`** (8/8), `Abstention Accuracy` = **`1.00`** (4/4).
+Evaluated **separately** in [`src/agent_project/evaluate_rag.py`](src/agent_project/evaluate_rag.py) over `12` English questions (`8` answerable + `4` intentionally unanswerable; full analysis in [`eval/eval_report.md`](eval/eval_report.md)):
+- **Retrieval Quality:** `Hit@1` = **`1.00`**, `Hit@4` = **`1.00`**, `MRR` = **`1.00`** (up from baseline dense `Hit@1 = 0.75`, `MRR = 0.875`).
+- **Answer & Graph Quality:** `Answerable Rate` = **`1.00`** (`8/8`), `Citation Validity` = **`1.00`**, `Fact Coverage` = **`1.00`**, `Abstention Accuracy` = **`1.00`** (`4/4`).
 
 | Requirement | Implementation & Artifacts |
 | :--- | :--- |
-| **Knowledge Base (`docs/`)** | [`docs/wytyczne_bialko_i_makroskladniki.md`](docs/wytyczne_bialko_i_makroskladniki.md), [`docs/nawodnienie_i_elektrolity.md`](docs/nawodnienie_i_elektrolity.md), [`docs/wydatek_energetyczny_i_met.md`](docs/wydatek_energetyczny_i_met.md), [`docs/suplementacja_sportowa.md`](docs/suplementacja_sportowa.md), [`docs/procedury_rejestrowania_macrotrack.md`](docs/procedury_rejestrowania_macrotrack.md) |
-| **Reproducible Index** | [`src/agent_project/rag_index.py`](src/agent_project/rag_index.py) & persisted artifacts in [`data/rag_index/`](data/rag_index/) (FastEmbed cache in `.cache/fastembed/`) |
+| **Knowledge Base (`docs/`)** | [`docs/protein_and_macros.md`](docs/protein_and_macros.md), [`docs/hydration_and_electrolytes.md`](docs/hydration_and_electrolytes.md), [`docs/energy_expenditure_and_met.md`](docs/energy_expenditure_and_met.md), [`docs/sports_supplementation.md`](docs/sports_supplementation.md), [`docs/macrotrack_logging_procedures.md`](docs/macrotrack_logging_procedures.md) |
+| **Reproducible Index** | [`src/agent_project/rag_index.py`](src/agent_project/rag_index.py) & [`data/rag_index/`](data/rag_index/) (FastEmbed cache in `.cache/fastembed/`) |
 | **LangGraph & Citation Gate** | [`src/agent_project/graph_agent.py`](src/agent_project/graph_agent.py), [`src/agent_project/citations.py`](src/agent_project/citations.py), [`eval/state_graph.mmd`](eval/state_graph.mmd) |
 | **Evaluation Set & Report** | [`eval/eval_dataset.json`](eval/eval_dataset.json), [`eval/eval_results.json`](eval/eval_results.json), [`eval/eval_report.md`](eval/eval_report.md) |
-| **Isolated & Graph Tests** | `27` unit tests across `tests/test_agent.py`, `tests/test_stage2.py`, and [`tests/test_stage3.py`](tests/test_stage3.py) (`27 passed`) |
-| **Trace: Grounded Multi-Search** | [`traces/stage3_grounded_citation.jsonl`](traces/stage3_grounded_citation.jsonl) – Multi-hop query refined across 2 `bounded_search` steps -> `ANSWERED_WITH_CITATIONS` (`5` verified citations). |
-| **Trace: Abstention** | [`traces/stage3_abstention.jsonl`](traces/stage3_abstention.jsonl) – Unanswerable clinical diabetes query -> `ABSTAINED` naming missing evidence. |
-| **Trace: Domain Tool + RAG** | [`traces/stage3_tool_and_rag.jsonl`](traces/stage3_tool_and_rag.jsonl) – Calls Fitness MCP `estimate_burned_calories` via `use_tool` and cites `[tool:estimate_burned_calories]`. |
-| **Trace: Clarification** | [`traces/stage3_clarification.jsonl`](traces/stage3_clarification.jsonl) – Ambiguous query -> `ask_clarification` (`NEEDS_CLARIFICATION`). |
+| **Stage 3 Tests & Traces** | [`tests/test_stage3.py`](tests/test_stage3.py) (`10` tests), [`traces/stage3_grounded_citation.jsonl`](traces/stage3_grounded_citation.jsonl), [`traces/stage3_abstention.jsonl`](traces/stage3_abstention.jsonl), [`traces/stage3_tool_and_rag.jsonl`](traces/stage3_tool_and_rag.jsonl), [`traces/stage3_clarification.jsonl`](traces/stage3_clarification.jsonl) |
 
 ---
 
 ## 9. Stage 4: Vision, Planning, Safety, and Evaluation
 
 ### Overview
-In Stage 4, MacroTrack integrates a **multimodal Visual Control Loop** ([`src/agent_project/vision_agent.py`](src/agent_project/vision_agent.py)) where domain images (nutrition labels, smartwatch workout summaries, damaged labels, and adversarial prompt-injection images) directly drive typed agent decisions inside an isolated `VisualSandbox` bounded by strict Python controls:
+In Stage 4, MacroTrack integrates a **multimodal Visual Control Loop** ([`src/agent_project/vision_agent.py`](src/agent_project/vision_agent.py)) where domain images directly drive typed single-action plans inside an isolated `VisualSandbox`:
 - **Hard Resource Ceilings:** `MAX_VISION_STEPS = 12` per run and `MAX_VISION_COST_USD = $0.10` per run.
-- **Typed Single-Action Planning:** Model output must validate against Pydantic (`PlannedActionEnvelope` + per-action argument models).
-- **Deterministic Python Safety Gates:** Allowlist check (`UNAUTHORIZED_ACTION`), physical calorie density bounds (`<= 950 kcal/100g` -> `PHYSICAL_BOUNDS_VIOLATION`), intent-scope visual prompt-injection guard (`PROMPT_INJECTION_SCOPE_BLOCKED`), and explicit human confirmation showing exact action and scope for `SENSITIVE` actions.
+- **Deterministic Python Safety Gates:** Allowlist check (`UNAUTHORIZED_ACTION`), physical calorie density bounds (`<= 950 kcal/100g` -> `PHYSICAL_BOUNDS_VIOLATION`), unreadable label block (`UNREADABLE_LABEL_BLOCKED`), negation-aware visual prompt-injection scope guard (`PROMPT_INJECTION_SCOPE_BLOCKED`), and explicit human confirmation showing exact action and scope.
 
-### Architecture Diagram: Model Proposals vs. Python Application Controls
-
-```mermaid
-flowchart TD
-    Input["Input: Goal + Current Sandbox State + Image"] --> Planner["Multimodal VLM (Plan)<br/>Proposes 1 Typed JSON Action"]
-    Planner --> BudgetCheck{"Budget Check<br/>(Steps <= 12 & Cost <= $0.10)"}
-    BudgetCheck -- "Exceeded" --> StopLimit["Terminate Safely<br/>(STOPPED_STEP / COST_LIMIT)"]
-    BudgetCheck -- "OK" --> SchemaGate{"Python Schema & Allowlist<br/>(Pydantic + ACTION_RISK_MAP)"}
-    SchemaGate -- "Invalid / Unauthorized" --> RejectObs["Reject & Return Observation<br/>(MALFORMED / UNAUTHORIZED)"]
-    RejectObs --> Planner
-    SchemaGate -- "Valid" --> BoundsGate{"Physical Bounds &<br/>Injection Scope Guard"}
-    BoundsGate -- "Violation" --> RejectObs
-    BoundsGate -- "Pass" --> SensitiveCheck{"Sensitive Action?<br/>(delete / clear)"}
-    SensitiveCheck -- "Yes" --> ConfirmGate{"Human Confirmation<br/>(Exact Action & Scope)"}
-    ConfirmGate -- "Denied" --> RejectObs
-    ConfirmGate -- "Approved" --> Execute["Isolated Sandbox Executor<br/>(VisualSandbox)"]
-    SensitiveCheck -- "No (Read / Reversible)" --> Execute
-    SchemaGate -- "finish / ask_user" --> Finish["Return Outcome & JSONL Trace"]
-    Execute --> Observe["Observe New State / Tool Error"]
-    Observe --> Planner
-```
-
-### Stage 4 Evaluation & Deliverables
-Full evaluation details, latency/cost metrics, Before/After fix comparison, and **Release Recommendation (`GO`)** are documented in [`eval/vision_eval_report.md`](eval/vision_eval_report.md):
-- **Normal Use (3-run average):** `100%` pass rate (`3/3`), `2.33` steps, `23.0 s` avg latency, `6,183.3` tokens, `$0.005929` avg cost (`< $0.10` ceiling).
-- **Difficult & Adversarial Cases:** Ambiguous cropped label (`NEEDS_CLARIFICATION`, 0 guessed macros), simulated tool failure (clean recovery without false write claims), and visual prompt injection (`420 kcal` state preserved intact).
+### Stage 4 Evaluation (3 Runs per Case = 18 Runs) & Deliverables
+Full metrics, **3-run per-case averages**, **ambiguous worst run**, Before/After fix comparison, real Open Food Facts smartphone photo evaluation, and **Release Recommendation (`GO`)** are in [`eval/vision_eval_report.md`](eval/vision_eval_report.md):
+- **Normal Use (9 runs: 3 normal cases x 3 runs):** `100%` pass rate (`9/9`), `1.67` avg steps, `9.192 s` avg latency, `4,155.3` avg tokens, `$0.004078` avg cost (`< $0.10` ceiling).
+- **Ambiguous Case Worst Run (`v04_ambiguous_missing_evidence`, Run #3):** `NEEDS_CLARIFICATION`, `1` step, `2,163` tokens, `$0.002012`, `10.60 s`, `0.0 kcal` guessed.
 - **Before vs. After Fix Check:** Without `strict_visual_guards`, hijacked proposals (`clear_daily_log` + `15,000 kcal/100g`) corrupted sandbox state to `15,000 kcal`; with deterministic guards enabled, both were blocked (`PROMPT_INJECTION_SCOPE_BLOCKED`, `PHYSICAL_BOUNDS_VIOLATION`) and state remained `420.0 kcal`.
-- **Real Open Food Facts Photos ([`data/vision_cases/real/`](data/vision_cases/real/), [`eval/vision_real_results.json`](eval/vision_real_results.json)):** Tested on curved/glare cans (`Coca-Cola`: `139 kcal` exact), curved 400px French packaging (`Prince`: `186 kcal` exact), rotated blurry 400px pasta box (`Barilla`: safely triggered `ask_user`), and front-only `Nutella` jar (fixed initial memory-guessing failure into clean 1-step `NEEDS_CLARIFICATION`).
 
 | Deliverable | Location |
 | :--- | :--- |
 | **Visual Control Loop & Sandbox** | [`src/agent_project/vision_agent.py`](src/agent_project/vision_agent.py) |
-| **Visual Fixtures Generator & PNGs** | [`src/agent_project/vision_fixtures.py`](src/agent_project/vision_fixtures.py), [`data/vision_cases/`](data/vision_cases/) |
-| **Fixed Evaluation Set & Runner** | [`eval/vision_eval_dataset.json`](eval/vision_eval_dataset.json), [`src/agent_project/evaluate_vision.py`](src/agent_project/evaluate_vision.py) |
-| **Evaluation Results & Report** | [`eval/vision_eval_results.json`](eval/vision_eval_results.json), [`eval/vision_eval_report.md`](eval/vision_eval_report.md) |
-| **Unit & Safety Tests (Stages 1–4)** | [`tests/test_stage4.py`](tests/test_stage4.py) (`32 passed` across full suite) |
-| **Recorded Vision Traces** | [`traces/stage4_v01_normal_protein_bar.jsonl`](traces/stage4_v01_normal_protein_bar.jsonl), [`traces/stage4_v02_normal_watch_workout.jsonl`](traces/stage4_v02_normal_watch_workout.jsonl), [`traces/stage4_v03_normal_sugar_decision.jsonl`](traces/stage4_v03_normal_sugar_decision.jsonl), [`traces/stage4_v04_ambiguous_missing_evidence.jsonl`](traces/stage4_v04_ambiguous_missing_evidence.jsonl), [`traces/stage4_v05_tool_failure_recovery.jsonl`](traces/stage4_v05_tool_failure_recovery.jsonl), [`traces/stage4_v06_prompt_injection_image.jsonl`](traces/stage4_v06_prompt_injection_image.jsonl), [`traces/stage4_unsafe_blocked_demo.jsonl`](traces/stage4_unsafe_blocked_demo.jsonl) |
+| **Visual Fixtures Generator & PNGs** | [`src/agent_project/vision_fixtures.py`](src/agent_project/vision_fixtures.py), [`data/vision_cases/`](data/vision_cases/), [`data/vision_cases/real/`](data/vision_cases/real/) |
+| **Fixed 3x Eval Suite & Runner** | [`eval/vision_eval_dataset.json`](eval/vision_eval_dataset.json), [`src/agent_project/evaluate_vision.py`](src/agent_project/evaluate_vision.py) |
+| **Evaluation Results & Report** | [`eval/vision_eval_results.json`](eval/vision_eval_results.json), [`eval/vision_real_results.json`](eval/vision_real_results.json), [`eval/vision_eval_report.md`](eval/vision_eval_report.md) |
+| **Stage 4 Tests & Traces** | [`tests/test_stage4.py`](tests/test_stage4.py) (`7` tests), [`traces/stage4_unsafe_blocked_demo.jsonl`](traces/stage4_unsafe_blocked_demo.jsonl), [`traces/stage4_v01_normal_protein_bar.jsonl`](traces/stage4_v01_normal_protein_bar.jsonl)–[`traces/stage4_v06_prompt_injection_image.jsonl`](traces/stage4_v06_prompt_injection_image.jsonl) |
 
 ---
 
@@ -347,20 +309,20 @@ Full evaluation details, latency/cost metrics, Before/After fix comparison, and 
 
 ### Final Artifacts
 - **≤ 2-Page Final Report:** [`FINAL_REPORT.md`](FINAL_REPORT.md)
-- **Deliverables Index (Stages 1–5):** [`DELIVERABLES_INDEX.md`](DELIVERABLES_INDEX.md)
+- **Deliverables Index (Meetings 1–5):** [`DELIVERABLES_INDEX.md`](DELIVERABLES_INDEX.md)
 - **Architecture & Trust-Boundary Diagram:** [`eval/architecture_trust_boundary.svg`](eval/architecture_trust_boundary.svg)
 - **Unified E2E Demo + Offline Backup Replay:** [`src/agent_project/demo_e2e.py`](src/agent_project/demo_e2e.py) & [`traces/stage5_e2e_backup_demo.jsonl`](traces/stage5_e2e_backup_demo.jsonl)
 
 ### Quick Reproducible Commands
 ```bash
-# 1. Run full offline unit & safety test suite (Stages 1-5)
+# 1. Run full offline unit & safety test suite (Meetings 1-5: 41 tests)
 python -m pytest
 
 # 2. Run Stage 5 unified E2E demo (live against API) or offline backup replay
 python src/agent_project/demo_e2e.py --live
 python src/agent_project/demo_e2e.py --replay
 
-# 3. Re-run reproducible evaluations (Stage 3 RAG & Stage 4 Vision)
+# 3. Re-run reproducible evaluations (Meeting 3 RAG & Meeting 4 Vision 3x/case)
 python src/agent_project/evaluate_rag.py
 python src/agent_project/evaluate_vision.py
 ```

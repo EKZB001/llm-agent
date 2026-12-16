@@ -1,13 +1,13 @@
 {
   "model_name": "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2",
-  "chunk_count": 41,
+  "chunk_count": 40,
   "embedding_dim": 384,
   "sources": [
-    "nawodnienie_i_elektrolity.md",
-    "procedury_rejestrowania_macrotrack.md",
-    "suplementacja_sportowa.md",
-    "wydatek_energetyczny_i_met.md",
-    "wytyczne_bialko_i_makroskladniki.md"
+    "energy_expenditure_and_met.md",
+    "hydration_and_electrolytes.md",
+    "macrotrack_logging_procedures.md",
+    "protein_and_macros.md",
+    "sports_supplementation.md"
   ],
-  "fingerprint": "4692194351668e5b7358f031b8b28cfb14757115643e0498c4afa816289ec03a"
+  "fingerprint": "d06ed574699d14c6d1a701635bc51b8a3356f49f513fab31e1d3c4a32f4b8c82"
 }

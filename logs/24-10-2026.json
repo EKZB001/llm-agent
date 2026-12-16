@@ -5,7 +5,7 @@
         {
           "calories": 385,
           "salt": 0,
-          "name": "ziemniaki",
+          "name": "potatoes",
           "fats": 0.5,
           "protein": 10,
           "carbs": 85,
@@ -18,12 +18,12 @@
           "sugars": 0,
           "protein": 53.4,
           "calories": 375,
-          "name": "udko z kurczaka",
+          "name": "chicken thigh",
           "salt": 0,
           "fats": 18
         }
       ],
-      "meal_name": "Posiłek 1",
+      "meal_name": "Meal 1",
       "meal_totals": {
         "protein": 63.4,
         "sugars": 4,

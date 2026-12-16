@@ -16,7 +16,6 @@ WORKOUTS_FILE = PROJECT_ROOT / "data" / "workouts.json"
 
 mcp = MCPServer("MacroTrack-Fitness")
 
-# Standard MET equivalents for default intensities
 DEFAULT_INTENSITY_MET = {
     "low": 3.5,       # ~4.4 kcal/min for 75kg
     "moderate": 6.0,  # ~7.5 kcal/min for 75kg
@@ -52,27 +51,28 @@ def estimate_burned_calories(
     user_weight_kg: float = 75.0,
 ) -> Dict[str, Any]:
     """Estimate calories burned for a physical activity using the MET formula.
-    Supports ~25 specific sports, with fallback to intensity categories (low, moderate, high).
+    Supports ~22 specific sports, with fallback to intensity categories (low, moderate, high).
     Formula: Calories = MET * weight_kg * (duration_minutes / 60)
     """
     clean_name = activity.strip().lower()
     exercises = _load_exercises()
 
-    # Search for matching sport in database
-    matched_ex = next((ex for ex in exercises if ex["name"].lower() in clean_name or clean_name in ex["name"].lower()), None)
+    matched_ex = next(
+        (ex for ex in exercises if ex["name"].lower() in clean_name or clean_name in ex["name"].lower()),
+        None,
+    )
 
     if matched_ex:
         met = matched_ex["met"]
         match_type = "exact_sport_match"
-        note = f"Dopasowano do bazy dyscyplin: '{matched_ex['name']}' (MET {met})."
+        note = f"Matched activity in exercise database: '{matched_ex['name']}' (MET {met})."
     else:
-        # Fallback to requested intensity
         intensity_clean = intensity.strip().lower()
         met = DEFAULT_INTENSITY_MET.get(intensity_clean, DEFAULT_INTENSITY_MET["moderate"])
         match_type = "intensity_fallback"
         note = (
-            f"Dyscyplina '{activity}' nie występuje bezpośrednio w bazie. "
-            f"Zastosowano bezpieczny przelicznik dla poziomu intensywności '{intensity_clean}' (MET {met})."
+            f"Activity '{activity}' is not in the local database. "
+            f"Applied safe fallback multiplier for '{intensity_clean}' intensity (MET {met})."
         )
 
     burned = round(met * user_weight_kg * (duration_minutes / 60.0), 1)
@@ -117,7 +117,6 @@ def log_workout(
     workouts.append(entry)
     _save_workouts(workouts)
 
-    # Compute daily total burned
     daily_total = round(sum(w["burned_calories"] for w in workouts if w.get("date") == date_str), 1)
 
     return {

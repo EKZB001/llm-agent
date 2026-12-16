@@ -1,16 +1,15 @@
 """Security and control policy for tool execution.
 
-Implements the required behavioral constraints from course specifications:
+Implements deterministic behavioral controls in ordinary Python code:
 - Dispatches only allowed tools registered in code.
 - Strictly validates argument schemas using Pydantic.
-- Enforces an interactive human confirmation gate for sensitive operations (delete, clear, overwrite).
+- Enforces an interactive human confirmation gate for sensitive operations (delete, clear).
 - Returns structured observation dictionaries so the model can observe denial and adapt its plan.
 """
 
 from __future__ import annotations
 from enum import Enum
 import json
-import sys
 from typing import Any, Callable, Dict, List, Optional, Tuple
 from pydantic import BaseModel, Field, ValidationError
 
@@ -23,7 +22,6 @@ class ToolCategory(str, Enum):
     SENSITIVE = "sensitive"
 
 
-# Map each tool to its architectural category
 TOOL_POLICY_MAP: Dict[str, ToolCategory] = {
     # Read-only
     "read_daily_log": ToolCategory.READ_ONLY,
@@ -139,20 +137,20 @@ def validate_arguments(tool_name: str, raw_args: Dict[str, Any]) -> Tuple[bool, 
         model_inst = validator(**raw_args)
         return True, model_inst.model_dump(), None
     except ValidationError as err:
-        return False, None, f"Błąd walidacji argumentów dla '{tool_name}': {str(err)}"
+        return False, None, f"Argument validation failed for '{tool_name}': {str(err)}"
 
 
 def default_human_confirmation_prompt(tool_name: str, args: Dict[str, Any]) -> bool:
     """Default interactive CLI prompt asking the user for confirmation on sensitive actions."""
     print("\n" + "=" * 50)
-    print(" [BEZPIECZEŃSTWO] WYKRYTO OPERACJĘ WRAŻLIWĄ (SENSITIVE ACTION)")
-    print(f" Narzędzie : {tool_name}")
-    print(f" Argumenty : {json.dumps(args, ensure_ascii=False, indent=2)}")
+    print(" [SECURITY POLICY] SENSITIVE ACTION DETECTED")
+    print(f" Tool      : {tool_name}")
+    print(f" Arguments : {json.dumps(args, ensure_ascii=False, indent=2)}")
     print("=" * 50)
 
     try:
-        answer = input(" Czy wyrażasz zgodę na wykonanie tej operacji? [t/n]: ").strip().lower()
-        return answer in ("t", "tak", "y", "yes")
+        answer = input(" Do you approve executing this operation? [y/n]: ").strip().lower()
+        return answer in ("y", "yes", "t", "tak")
     except (EOFError, KeyboardInterrupt):
         return False
 
@@ -172,7 +170,7 @@ def execute_tool_with_policy(
     """
     # 1. Authorization check
     if not is_tool_allowed(tool_name):
-        err_msg = f"Narzędzie '{tool_name}' nie jest zarejestrowane ani dozwolone w polityce."
+        err_msg = f"Tool '{tool_name}' is not registered or allowed by security policy."
         return {
             "status": "error",
             "error": err_msg,
@@ -184,7 +182,7 @@ def execute_tool_with_policy(
     try:
         parsed_args = json.loads(raw_args_str) if raw_args_str else {}
     except json.JSONDecodeError as err:
-        err_msg = f"Błąd dekodowania JSON: {str(err)}"
+        err_msg = f"Malformed JSON arguments: {str(err)}"
         return {
             "status": "error",
             "error": err_msg,
@@ -196,7 +194,7 @@ def execute_tool_with_policy(
     if not is_valid or validated_args is None:
         return {
             "status": "error",
-            "error": val_error or "Błąd walidacji",
+            "error": val_error or "Validation error",
             "error_type": "VALIDATION_FAILED",
             "message": val_error,
         }
@@ -211,9 +209,9 @@ def execute_tool_with_policy(
                 "status": "confirmation_denied",
                 "tool_name": tool_name,
                 "message": (
-                    f"Użytkownik odmówił zgody na wykonanie operacji wrażliwej '{tool_name}'. "
-                    "Operacja została zablokowana przez politykę aplikacji. "
-                    "Poinformuj użytkownika o anulowaniu akcji i zachowaj aktualny stan."
+                    f"User denied confirmation for sensitive operation '{tool_name}'. "
+                    "The operation was blocked by application security policy. "
+                    "Inform the user that the action was cancelled and preserve current state."
                 ),
             }
 
@@ -229,5 +227,5 @@ def execute_tool_with_policy(
         return {
             "status": "error",
             "error_type": "EXECUTION_EXCEPTION",
-            "message": f"Błąd wykonania funkcji '{tool_name}': {str(exc)}",
+            "message": f"Error executing '{tool_name}': {str(exc)}",
         }

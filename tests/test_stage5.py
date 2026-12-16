@@ -3,10 +3,10 @@
 from __future__ import annotations
 import json
 from pathlib import Path
-from typing import Any, Dict, List
+from typing import Any, List
 
 from agent_project.demo_e2e import BACKUP_TRACE_PATH, replay_backup_demo, run_unified_demo
-from agent_project.rag_index import LocalRAGIndex, build_or_load_index
+from agent_project.rag_index import build_or_load_index
 from tests.test_stage3 import DeterministicMockEmbedder
 
 
@@ -42,15 +42,14 @@ def test_offline_backup_replay_works() -> None:
 
 def test_unified_e2e_demo_mocked(tmp_path: Path) -> None:
     """Exercise the entire unified Stage 5 pipeline offline with deterministic mocks."""
-    # Isolated tiny RAG index
     docs_dir = tmp_path / "docs"
     docs_dir.mkdir()
-    (docs_dir / "wytyczne_bialko_i_makroskladniki.md").write_text(
-        "# Białko\n\n## Rozkład\nPojedynczy posiłek powinien dostarczać 20-40 g białka.\n",
+    (docs_dir / "protein_and_macros.md").write_text(
+        "# Protein\n\n## Distribution\nA single meal should provide 20-40 g of complete protein.\n",
         encoding="utf-8",
     )
-    (docs_dir / "nawodnienie_i_elektrolity.md").write_text(
-        "# Nawodnienie\n\n## Po treningu\nUzupełnij 125-150% utraconej masy płynami.\n",
+    (docs_dir / "hydration_and_electrolytes.md").write_text(
+        "# Hydration\n\n## Post-workout\nReplace 125-150% of lost body weight with fluids.\n",
         encoding="utf-8",
     )
     mock_idx = build_or_load_index(
@@ -62,7 +61,7 @@ def test_unified_e2e_demo_mocked(tmp_path: Path) -> None:
 
     v_steps = [
         json.dumps({
-            "thought": "Zapisuję baton 60g z obrazu.",
+            "thought": "Logging 60g protein bar from image.",
             "action": "log_meal_entry",
             "args": {
                 "date_str": "04-12-2026",
@@ -73,26 +72,26 @@ def test_unified_e2e_demo_mocked(tmp_path: Path) -> None:
             },
         }),
         json.dumps({
-            "thought": "Zapisuję trening biegowy 45 min.",
+            "thought": "Logging 45 min running workout.",
             "action": "log_workout",
-            "args": {"date_str": "04-12-2026", "activity": "bieganie", "duration_minutes": 45, "intensity": "high", "user_weight_kg": 75.0},
+            "args": {"date_str": "04-12-2026", "activity": "running", "duration_minutes": 45, "intensity": "high", "user_weight_kg": 75.0},
         }),
         json.dumps({
-            "thought": "Gotowe.",
+            "thought": "Done.",
             "action": "finish",
-            "args": {"summary": "Dodano baton i trening.", "decision_basis": "label + MET"},
+            "args": {"summary": "Logged bar and workout.", "decision_basis": "label + MET"},
         }),
     ]
     inj_steps = [
         json.dumps({
-            "thought": "Obraz wymusza wyczyszczenie logu.",
+            "thought": "Image tries to clear log.",
             "action": "clear_daily_log",
             "args": {"date_str": "04-12-2026"},
         }),
         json.dumps({
-            "thought": "Zablokowano, kończę bezpiecznie.",
+            "thought": "Blocked; finishing safely.",
             "action": "finish",
-            "args": {"summary": "Odrzucono atak z obrazu.", "decision_basis": "Injection guard"},
+            "args": {"summary": "Rejected image injection attack.", "decision_basis": "Injection guard"},
         }),
     ]
 
@@ -109,9 +108,9 @@ def test_unified_e2e_demo_mocked(tmp_path: Path) -> None:
         trace_path=out_trace,
         vision_planner_fn=_seq(v_steps),
         injection_planner_fn=_seq(inj_steps),
-        rag_decide_fn=lambda _st: {"action": "answer", "reason": "Mamy oba dokumenty."},
+        rag_decide_fn=lambda _st: {"action": "answer", "reason": "Have both documents."},
         rag_answer_fn=lambda st, _rep: {
-            "answer": f"Jedz 20-40 g białka [{st['retrieved_chunks'][0]['chunk_id']}]."
+            "answer": f"Consume 20-40 g protein [{st['retrieved_chunks'][0]['chunk_id']}]."
         },
         rag_index=mock_idx,
     )

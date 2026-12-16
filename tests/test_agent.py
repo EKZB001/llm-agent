@@ -1,10 +1,13 @@
-"""Unit tests for tools, tracing, and agent loop execution."""
+"""Unit tests for tools, tracing, and full mock-client agent loop execution."""
 
-from pathlib import Path
+from __future__ import annotations
 import json
+from pathlib import Path
+from types import SimpleNamespace
+from typing import Any, List
 import pytest
 
-from agent_project.agent import execute_tool_call, run_agent_loop
+from agent_project.agent import MAX_STEPS, execute_tool_call, run_agent_loop
 from agent_project.tools import lookup_local_food, read_daily_log
 from agent_project.tracing import calculate_cost, init_trace_file, record_step
 
@@ -25,13 +28,13 @@ def test_read_daily_log_existing() -> None:
 
 
 def test_lookup_local_food_found() -> None:
-    items = lookup_local_food("kurczak")
+    items = lookup_local_food("chicken")
     assert len(items) >= 1
-    assert any("kurczak" in item["name"].lower() for item in items)
+    assert any("chicken" in item["name"].lower() for item in items)
 
 
 def test_lookup_local_food_not_found() -> None:
-    items = lookup_local_food("produkt_ktory_na_pewno_nie_istnieje_xyz")
+    items = lookup_local_food("non_existent_food_item_xyz")
     assert items == []
 
 
@@ -72,7 +75,6 @@ def test_record_step(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     assert rec1["step"] == 1
     assert rec2["status"] == "COMPLETED"
 
-    # Verify timestamped history file was also written
     history_files = list((tmp_path / "history").glob("trace_*.jsonl"))
     assert len(history_files) == 1
     hist_lines = history_files[0].read_text(encoding="utf-8").strip().splitlines()
@@ -85,8 +87,8 @@ def test_query_open_food_facts_candidates(monkeypatch: pytest.MonkeyPatch) -> No
     mock_payload = {
         "products": [
             {
-                "product_name": "Skyr Naturalny",
-                "brands": "Piątnica",
+                "product_name": "Natural Skyr",
+                "brands": "Piatnica",
                 "serving_quantity": 150,
                 "nutriments": {
                     "energy-kcal_100g": 65,
@@ -116,6 +118,127 @@ def test_query_open_food_facts_candidates(monkeypatch: pytest.MonkeyPatch) -> No
     assert res["found"] is True
     assert res["count"] == 1
     assert "candidates" in res
-    assert res["candidates"][0]["name"] == "Piątnica - Skyr Naturalny"
+    assert res["candidates"][0]["name"] == "Piatnica - Natural Skyr"
     assert res["candidates"][0]["calories"] == 65.0
     assert res["candidates"][0]["serving_weight_g"] == 150.0
+
+
+# ============================================================================
+# FULL AGENT LOOP TESTS WITH MOCK OPENAI CLIENT (Meeting 1 requirement)
+# ============================================================================
+
+class _MockChatCompletions:
+    def __init__(self, responses: List[Any]) -> None:
+        self._responses = responses
+        self._idx = 0
+        self.calls: List[Any] = []
+
+    def create(self, **kwargs: Any) -> Any:
+        self.calls.append(kwargs)
+        resp = self._responses[min(self._idx, len(self._responses) - 1)]
+        self._idx += 1
+        return resp
+
+
+class _MockOpenAIClient:
+    def __init__(self, responses: List[Any]) -> None:
+        self.completions = _MockChatCompletions(responses)
+        self.chat = SimpleNamespace(completions=self.completions)
+
+
+def _make_mock_response(content: str | None = None, tool_calls: List[Any] | None = None) -> Any:
+    msg = SimpleNamespace(content=content, tool_calls=tool_calls)
+    choice = SimpleNamespace(message=msg)
+    usage = SimpleNamespace(prompt_tokens=200, completion_tokens=50)
+    return SimpleNamespace(choices=[choice], usage=usage)
+
+
+def _make_tool_call(call_id: str, name: str, arguments: str) -> Any:
+    return SimpleNamespace(id=call_id, function=SimpleNamespace(name=name, arguments=arguments))
+
+
+def test_run_agent_loop_full_mock_client_workflow(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Exercise the entire run_agent_loop end-to-end with a mocked OpenAI client."""
+    monkeypatch.setattr("agent_project.tools.LOGS_DIR", tmp_path / "logs")
+    trace_file = tmp_path / "traces" / "trace.jsonl"
+    monkeypatch.setattr("agent_project.tracing.TRACES_DIR", tmp_path / "traces")
+    monkeypatch.setattr("agent_project.tracing.TRACE_FILE", trace_file)
+
+    test_date = "16-12-2026"
+    mock_client = _MockOpenAIClient([
+        # Step 1: inspect log and look up chicken breast
+        _make_mock_response(
+            tool_calls=[
+                _make_tool_call("call_1", "read_daily_log", json.dumps({"date_str": test_date})),
+                _make_tool_call("call_2", "lookup_local_food", json.dumps({"query": "chicken breast"})),
+            ]
+        ),
+        # Step 2: log 200g chicken breast based on DB values (330 kcal, 62g protein)
+        _make_mock_response(
+            tool_calls=[
+                _make_tool_call(
+                    "call_3",
+                    "log_meal_entry",
+                    json.dumps({
+                        "date_str": test_date,
+                        "meal_name": "Dinner: Chicken Breast",
+                        "items": [{
+                            "name": "chicken breast",
+                            "amount_g": 200,
+                            "calories": 330.0,
+                            "protein": 62.0,
+                            "fats": 7.2,
+                            "carbs": 0.0,
+                        }],
+                    }),
+                )
+            ]
+        ),
+        # Step 3: final summary
+        _make_mock_response(
+            content="Logged Dinner: Chicken Breast (200g, 330 kcal, 62g protein). Daily total: 330 kcal.",
+            tool_calls=None,
+        ),
+    ])
+
+    final_answer = run_agent_loop(
+        f"On {test_date} I ate 200g of chicken breast. Log it and summarize my daily totals.",
+        client=mock_client,
+    )
+
+    assert "330 kcal" in final_answer
+    assert len(mock_client.completions.calls) == 3
+
+    saved_log = read_daily_log(test_date)
+    assert len(saved_log["meals"]) == 1
+    assert saved_log["daily_totals"]["calories"] == 330.0
+    assert saved_log["daily_totals"]["protein"] == 62.0
+
+    trace_records = [json.loads(line) for line in trace_file.read_text(encoding="utf-8").splitlines()]
+    assert len(trace_records) == 3
+    assert trace_records[0]["status"] == "IN_PROGRESS"
+    assert trace_records[1]["status"] == "IN_PROGRESS"
+    assert trace_records[2]["status"] == "COMPLETED"
+
+
+def test_run_agent_loop_mock_client_stops_at_max_steps(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Loop must terminate safely with STOPPED_MAX_STEPS when mock client keeps calling tools."""
+    monkeypatch.setattr("agent_project.tools.LOGS_DIR", tmp_path / "logs")
+    trace_file = tmp_path / "traces" / "trace.jsonl"
+    monkeypatch.setattr("agent_project.tracing.TRACES_DIR", tmp_path / "traces")
+    monkeypatch.setattr("agent_project.tracing.TRACE_FILE", trace_file)
+
+    endless_calls = [
+        _make_mock_response(
+            tool_calls=[_make_tool_call(f"c_{i}", "read_daily_log", '{"date_str": "16-12-2026"}')]
+        )
+        for i in range(MAX_STEPS + 2)
+    ]
+    mock_client = _MockOpenAIClient(endless_calls)
+
+    result = run_agent_loop("Infinite tool check", client=mock_client)
+    assert f"maximum limit of {MAX_STEPS} steps" in result
+    assert len(mock_client.completions.calls) == MAX_STEPS
+
+    trace_records = [json.loads(line) for line in trace_file.read_text(encoding="utf-8").splitlines()]
+    assert trace_records[-1]["status"] == "STOPPED_MAX_STEPS"

@@ -60,16 +60,16 @@ Available tool types and operational guidelines:
    * If an action is denied by the user, observe the refusal and adjust your plan gracefully.
 
 Execution Rules:
-1. Always respond to the user in Polish.
+1. Always respond to the user in clear, concise English.
 2. Unless user specifies another date, assume target date is today ({today_str}).
 3. Always inspect current state first with 'read_daily_log' before modifying or reporting totals.
 4. If an ingredient is missing, query Open Food Facts or estimate realistic values, and cache it with 'cache_food_item'.
 5. When adding meals, use 'log_meal_entry' or 'save_daily_log'.
 6. If the user asks to delete or clear data, call the corresponding sensitive tool. The Python environment will request human confirmation. If confirmation is denied, inform the user and leave the data unchanged.
 7. In your final response:
-   - Podsumuj operacje (dodane/usunięte posiłki lub treningi).
-   - Przedstaw aktualny bilans dnia (spożyte kalorie, makroskładniki oraz ewentualne spalone kalorie).
-   - Wskaż bilans netto lub realizację dziennego limitu."""
+   - Summarize operations performed (added/deleted meals or workouts).
+   - Present the current daily balance (calories consumed, macros, and calories burned).
+   - State the net caloric balance or daily target progress."""
 
 
 def execute_tool_call(
@@ -85,7 +85,7 @@ def execute_tool_call(
     )
 
 
-def _call_model_with_retry(client: OpenAI, **kwargs: Any) -> Any:
+def _call_model_with_retry(client: Any, **kwargs: Any) -> Any:
     """Invoke chat completion with retries for transient 503/429 errors."""
     last_err: Exception | None = None
     for attempt in range(4):
@@ -96,11 +96,11 @@ def _call_model_with_retry(client: OpenAI, **kwargs: Any) -> Any:
             err_str = str(exc)
             if "503" in err_str or "429" in err_str:
                 wait_time = 15 if "429" in err_str else 3 * (attempt + 1)
-                print(f"  [API Retry] Limit zapytań / przeciążenie API. Oczekiwanie {wait_time}s (próba {attempt + 1}/4)...")
+                print(f"  [API Retry] Rate limit / API overload. Waiting {wait_time}s (attempt {attempt + 1}/4)...")
                 time.sleep(wait_time)
                 continue
             raise
-    raise last_err or RuntimeError("Nieznany błąd wywołania API.")
+    raise last_err or RuntimeError("Unknown API invocation error.")
 
 
 def run_agent_loop(
@@ -108,11 +108,12 @@ def run_agent_loop(
     confirm_handler: Optional[Callable[[str, Dict[str, Any]], bool]] = None,
     custom_tools: Optional[List[Dict[str, Any]]] = None,
     hub: Optional[Any] = None,
+    client: Optional[Any] = None,
 ) -> str:
     """Run the bounded ReAct cycle with policy protection and JSONL tracing."""
     init_trace_file()
 
-    client = OpenAI(api_key=API_KEY, base_url=BASE_URL)
+    llm_client = client or OpenAI(api_key=API_KEY, base_url=BASE_URL)
 
     system_prompt = build_system_prompt()
     messages: List[Dict[str, Any]] = [
@@ -128,15 +129,15 @@ def run_agent_loop(
     else:
         tools_to_use = TOOL_DEFINITIONS
 
-    print(f"[Agent] Zapytanie: {user_query}")
-    print(f"[Agent] Maksymalny limit kroków: {MAX_STEPS}\n" + "-" * 50)
+    print(f"[Agent] Query: {user_query}")
+    print(f"[Agent] Max step limit: {MAX_STEPS}\n" + "-" * 50)
 
     for step in range(1, MAX_STEPS + 1):
         step_start = time.time()
-        print(f"\n[Krok {step}/{MAX_STEPS}] Model analizuje stan...")
+        print(f"\n[Step {step}/{MAX_STEPS}] Model reasoning...")
 
         response = _call_model_with_retry(
-            client,
+            llm_client,
             model=MODEL_NAME,
             messages=messages,
             tools=tools_to_use,
@@ -170,21 +171,21 @@ def run_agent_loop(
             },
         }
 
-        # Warunek stopu 1: Model wygenerował ostateczną odpowiedź (koniec zadania)
+        # Stop condition 1: Model produced final response without tool calls
         if not message.tool_calls:
-            print(f"[Krok {step}] Cel osiągnięty – model zakończył pętlę.")
+            print(f"[Step {step}] Goal reached — agent finished loop.")
             trace_entry["status"] = "COMPLETED"
             record_step(trace_entry)
-            return message.content or "Brak podsumowania."
+            return message.content or "No summary provided."
 
-        # Wykonanie narzędzi pod nadzorem polityki i zwrot wyników do modelu
+        # Execute requested tools under policy supervision and return observations
         messages.append(message)
         trace_entry["tool_executions"] = []
 
         for call in message.tool_calls:
             fn_name = call.function.name
             fn_args = call.function.arguments
-            print(f"  -> Żądanie modelu: {fn_name}({fn_args})")
+            print(f"  -> Tool request: {fn_name}({fn_args})")
 
             if hub is not None:
                 import anyio
@@ -207,8 +208,8 @@ def run_agent_loop(
         trace_entry["status"] = "IN_PROGRESS"
         record_step(trace_entry)
 
-    # Warunek stopu 2: Osiągnięcie limitu kroków
-    fallback_message = f"Zatrzymano: osiągnięto limit {MAX_STEPS} kroków bez finalizacji."
+    # Stop condition 2: Step limit exhausted
+    fallback_message = f"Stopped: reached maximum limit of {MAX_STEPS} steps without finalization."
     record_step({
         "step": MAX_STEPS + 1,
         "timestamp": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
@@ -225,20 +226,20 @@ if __name__ == "__main__":
         from agent_project.graph_agent import run_rag_graph
 
         rag_query = " ".join(sys.argv[2:]).strip() or (
-            "Ile białka na kilogram masy ciała powinienem jeść przy treningu siłowym?"
+            "How many grams of protein per kg of body weight should a strength athlete eat?"
         )
         rag_state = run_rag_graph(rag_query)
         print("\n" + "=" * 50)
-        print(f"STATUS GRAFU RAG: {rag_state.get('outcome_status')}")
-        print(f"CYTOWANIA: {rag_state.get('verified_citations')}")
-        print("WYNIK KOŃCOWY DLA UŻYTKOWNIKA:\n")
+        print(f"RAG GRAPH STATUS: {rag_state.get('outcome_status')}")
+        print(f"CITATIONS: {rag_state.get('verified_citations')}")
+        print("FINAL RESPONSE FOR USER:\n")
         print(rag_state.get("final_answer"))
         sys.exit(0)
 
     if len(sys.argv) > 1:
         prompt = " ".join(sys.argv[1:])
     else:
-        print("Wpisz zapytanie (lub naciśnij Enter, aby użyć domyślnego):")
+        print("Enter your request (or press Enter to use the default prompt):")
         try:
             user_input = input("> ").strip()
         except EOFError:
@@ -246,9 +247,9 @@ if __name__ == "__main__":
         if user_input:
             prompt = user_input
         else:
-            prompt = "Zjadłem 200g piersi z kurczaka i 150g skyru naturalnego. Sprawdź mój dziennik i podaj bilans."
+            prompt = "I ate 200g of chicken breast and 150g of natural skyr. Check my daily log and report the totals."
 
     result = run_agent_loop(prompt)
     print("\n" + "=" * 50)
-    print("WYNIK KOŃCOWY DLA UŻYTKOWNIKA:\n")
+    print("FINAL RESPONSE FOR USER:\n")
     print(result)

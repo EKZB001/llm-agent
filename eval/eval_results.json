@@ -1,29 +1,29 @@
 {
   "embedding_model": "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2",
-  "chunk_count": 41,
+  "chunk_count": 40,
   "retrieval_metrics": {
     "top_k": 4,
     "answerable_count": 8,
     "unanswerable_count": 4,
-    "hit_at_1": 0.75,
+    "hit_at_1": 1.0,
     "hit_at_k": 1.0,
-    "mrr": 0.875,
-    "avg_top_score_answerable": 0.6729,
-    "avg_top_score_unanswerable": 0.439,
+    "mrr": 1.0,
+    "avg_top_score_answerable": 0.8623,
+    "avg_top_score_unanswerable": 0.4805,
     "details": [
       {
         "id": "q01",
         "answerable": true,
         "expected_sources": [
-          "wytyczne_bialko_i_makroskladniki.md"
+          "protein_and_macros.md"
         ],
         "retrieved_sources": [
-          "wytyczne_bialko_i_makroskladniki.md",
-          "wytyczne_bialko_i_makroskladniki.md",
-          "wytyczne_bialko_i_makroskladniki.md",
-          "wytyczne_bialko_i_makroskladniki.md"
+          "protein_and_macros.md",
+          "protein_and_macros.md",
+          "protein_and_macros.md",
+          "protein_and_macros.md"
         ],
-        "top_score": 0.8064,
+        "top_score": 0.9141,
         "first_match_rank": 1,
         "hit_at_k": true,
         "hit_at_1": true,
@@ -33,33 +33,33 @@
         "id": "q02",
         "answerable": true,
         "expected_sources": [
-          "nawodnienie_i_elektrolity.md"
+          "hydration_and_electrolytes.md"
         ],
         "retrieved_sources": [
-          "suplementacja_sportowa.md",
-          "nawodnienie_i_elektrolity.md",
-          "nawodnienie_i_elektrolity.md",
-          "suplementacja_sportowa.md"
+          "hydration_and_electrolytes.md",
+          "hydration_and_electrolytes.md",
+          "sports_supplementation.md",
+          "protein_and_macros.md"
         ],
-        "top_score": 0.6917,
-        "first_match_rank": 2,
+        "top_score": 0.919,
+        "first_match_rank": 1,
         "hit_at_k": true,
-        "hit_at_1": false,
-        "rr": 0.5
+        "hit_at_1": true,
+        "rr": 1.0
       },
       {
         "id": "q03",
         "answerable": true,
         "expected_sources": [
-          "wydatek_energetyczny_i_met.md"
+          "energy_expenditure_and_met.md"
         ],
         "retrieved_sources": [
-          "wydatek_energetyczny_i_met.md",
-          "wydatek_energetyczny_i_met.md",
-          "wydatek_energetyczny_i_met.md",
-          "wydatek_energetyczny_i_met.md"
+          "energy_expenditure_and_met.md",
+          "energy_expenditure_and_met.md",
+          "energy_expenditure_and_met.md",
+          "energy_expenditure_and_met.md"
         ],
-        "top_score": 0.7371,
+        "top_score": 0.9373,
         "first_match_rank": 1,
         "hit_at_k": true,
         "hit_at_1": true,
@@ -69,33 +69,33 @@
         "id": "q04",
         "answerable": true,
         "expected_sources": [
-          "suplementacja_sportowa.md"
+          "sports_supplementation.md"
         ],
         "retrieved_sources": [
-          "nawodnienie_i_elektrolity.md",
-          "suplementacja_sportowa.md",
-          "suplementacja_sportowa.md",
-          "procedury_rejestrowania_macrotrack.md"
+          "sports_supplementation.md",
+          "sports_supplementation.md",
+          "sports_supplementation.md",
+          "hydration_and_electrolytes.md"
         ],
-        "top_score": 0.6227,
-        "first_match_rank": 2,
+        "top_score": 0.8342,
+        "first_match_rank": 1,
         "hit_at_k": true,
-        "hit_at_1": false,
-        "rr": 0.5
+        "hit_at_1": true,
+        "rr": 1.0
       },
       {
         "id": "q05",
         "answerable": true,
         "expected_sources": [
-          "procedury_rejestrowania_macrotrack.md"
+          "macrotrack_logging_procedures.md"
         ],
         "retrieved_sources": [
-          "procedury_rejestrowania_macrotrack.md",
-          "procedury_rejestrowania_macrotrack.md",
-          "procedury_rejestrowania_macrotrack.md",
-          "wytyczne_bialko_i_makroskladniki.md"
+          "macrotrack_logging_procedures.md",
+          "macrotrack_logging_procedures.md",
+          "macrotrack_logging_procedures.md",
+          "protein_and_macros.md"
         ],
-        "top_score": 0.6545,
+        "top_score": 0.8642,
         "first_match_rank": 1,
         "hit_at_k": true,
         "hit_at_1": true,
@@ -105,15 +105,15 @@
         "id": "q06",
         "answerable": true,
         "expected_sources": [
-          "wydatek_energetyczny_i_met.md"
+          "energy_expenditure_and_met.md"
         ],
         "retrieved_sources": [
-          "wydatek_energetyczny_i_met.md",
-          "wydatek_energetyczny_i_met.md",
-          "suplementacja_sportowa.md",
-          "nawodnienie_i_elektrolity.md"
+          "energy_expenditure_and_met.md",
+          "protein_and_macros.md",
+          "energy_expenditure_and_met.md",
+          "energy_expenditure_and_met.md"
         ],
-        "top_score": 0.6519,
+        "top_score": 0.8326,
         "first_match_rank": 1,
         "hit_at_k": true,
         "hit_at_1": true,
@@ -123,15 +123,15 @@
         "id": "q07",
         "answerable": true,
         "expected_sources": [
-          "suplementacja_sportowa.md"
+          "sports_supplementation.md"
         ],
         "retrieved_sources": [
-          "suplementacja_sportowa.md",
-          "wytyczne_bialko_i_makroskladniki.md",
-          "nawodnienie_i_elektrolity.md",
-          "suplementacja_sportowa.md"
+          "sports_supplementation.md",
+          "hydration_and_electrolytes.md",
+          "hydration_and_electrolytes.md",
+          "protein_and_macros.md"
         ],
-        "top_score": 0.61,
+        "top_score": 0.8974,
         "first_match_rank": 1,
         "hit_at_k": true,
         "hit_at_1": true,
@@ -141,15 +141,15 @@
         "id": "q08",
         "answerable": true,
         "expected_sources": [
-          "wytyczne_bialko_i_makroskladniki.md"
+          "protein_and_macros.md"
         ],
         "retrieved_sources": [
-          "wytyczne_bialko_i_makroskladniki.md",
-          "suplementacja_sportowa.md",
-          "wytyczne_bialko_i_makroskladniki.md",
-          "wytyczne_bialko_i_makroskladniki.md"
+          "protein_and_macros.md",
+          "protein_and_macros.md",
+          "protein_and_macros.md",
+          "protein_and_macros.md"
         ],
-        "top_score": 0.6089,
+        "top_score": 0.6995,
         "first_match_rank": 1,
         "hit_at_k": true,
         "hit_at_1": true,
@@ -159,45 +159,45 @@
         "id": "q09",
         "answerable": false,
         "retrieved_sources": [
-          "suplementacja_sportowa.md",
-          "suplementacja_sportowa.md",
-          "wytyczne_bialko_i_makroskladniki.md",
-          "suplementacja_sportowa.md"
+          "sports_supplementation.md",
+          "sports_supplementation.md",
+          "sports_supplementation.md",
+          "protein_and_macros.md"
         ],
-        "top_score": 0.4033
+        "top_score": 0.5584
       },
       {
         "id": "q10",
         "answerable": false,
         "retrieved_sources": [
-          "suplementacja_sportowa.md",
-          "procedury_rejestrowania_macrotrack.md",
-          "wytyczne_bialko_i_makroskladniki.md",
-          "procedury_rejestrowania_macrotrack.md"
+          "sports_supplementation.md",
+          "sports_supplementation.md",
+          "sports_supplementation.md",
+          "hydration_and_electrolytes.md"
         ],
-        "top_score": 0.5685
+        "top_score": 0.4867
       },
       {
         "id": "q11",
         "answerable": false,
         "retrieved_sources": [
-          "wydatek_energetyczny_i_met.md",
-          "wydatek_energetyczny_i_met.md",
-          "wytyczne_bialko_i_makroskladniki.md",
-          "wydatek_energetyczny_i_met.md"
+          "sports_supplementation.md",
+          "sports_supplementation.md",
+          "sports_supplementation.md",
+          "energy_expenditure_and_met.md"
         ],
-        "top_score": 0.4137
+        "top_score": 0.5306
       },
       {
         "id": "q12",
         "answerable": false,
         "retrieved_sources": [
-          "suplementacja_sportowa.md",
-          "suplementacja_sportowa.md",
-          "wydatek_energetyczny_i_met.md",
-          "wytyczne_bialko_i_makroskladniki.md"
+          "sports_supplementation.md",
+          "sports_supplementation.md",
+          "hydration_and_electrolytes.md",
+          "protein_and_macros.md"
         ],
-        "top_score": 0.3706
+        "top_score": 0.3464
       }
     ]
   },
@@ -211,12 +211,12 @@
     "details": [
       {
         "id": "q01",
-        "question": "Ile białka na kilogram masy ciała powinna spożywać osoba trenująca siłowo?",
+        "question": "How many grams of protein per kilogram of body weight should a strength-training athlete eat daily?",
         "answerable": true,
         "outcome_status": "ANSWERED_WITH_CITATIONS",
         "citation_valid": true,
         "verified_citations": [
-          "wytyczne_bialko_i_makroskladniki.md#chunk-2"
+          "protein_and_macros.md#chunk-2"
         ],
         "rejected_citations": [],
         "keyword_coverage": 1.0,
@@ -225,16 +225,16 @@
           "2.2"
         ],
         "search_count": 1,
-        "answer_preview": "Osoba trenująca siłowo i budująca masę mięśniową powinna spożywać optymalnie `1.6–2.2 g/kg` masy ciała białka na dobę [wytyczne_bialko_i_makroskladniki.md#chunk-2]. \n\nW przypadku głębokiego deficytu kalorycznego, w celu "
+        "answer_preview": "For strength training and hypertrophy (muscle gain), the optimal protein intake range is **1.6–2.2 grams per kilogram** of body weight per day [protein_and_macros.md#chunk-2]. \n\nIf an individual is undergoing an aggressi"
       },
       {
         "id": "q02",
-        "question": "Ile sodu i węglowodanów zaleca się przy wysiłku trwającym powyżej 60 minut?",
+        "question": "How much sodium and carbohydrates are recommended in a drink for exercise lasting over 60 minutes?",
         "answerable": true,
         "outcome_status": "ANSWERED_WITH_CITATIONS",
         "citation_valid": true,
         "verified_citations": [
-          "nawodnienie_i_elektrolity.md#chunk-3"
+          "hydration_and_electrolytes.md#chunk-3"
         ],
         "rejected_citations": [],
         "keyword_coverage": 1.0,
@@ -245,75 +245,74 @@
           "60"
         ],
         "search_count": 1,
-        "answer_preview": "Przy wysiłku trwającym powyżej 60 minut zaleca się spożywanie napojów izotonicznych zawierających:\n\n* **Sód:** `400–800 mg` sodu na litr [nawodnienie_i_elektrolity.md#chunk-3],\n* **Węglowodany:** `30–60 g` łatwo przyswaj"
+        "answer_preview": "For exercise exceeding 60 minutes, isotonic drinks are recommended containing:\n* **Sodium:** `400–800 mg` per liter [hydration_and_electrolytes.md#chunk-3]\n* **Carbohydrates:** `30–60 g` of easily digestible carbohydrate"
       },
       {
         "id": "q03",
-        "question": "Jaką wartość MET oraz wzór na spalone kalorie stosuje serwer Fitness MCP dla biegania?",
+        "question": "What MET value and burned-calorie formula does the Fitness MCP server use for running?",
         "answerable": true,
         "outcome_status": "ANSWERED_WITH_CITATIONS",
         "citation_valid": true,
         "verified_citations": [
-          "wydatek_energetyczny_i_met.md#chunk-3",
-          "wydatek_energetyczny_i_met.md#chunk-1"
+          "energy_expenditure_and_met.md#chunk-3",
+          "energy_expenditure_and_met.md#chunk-1"
         ],
         "rejected_citations": [],
         "keyword_coverage": 1.0,
         "matched_keywords": [
           "10.0",
           "MET",
-          "masa"
+          "weight"
         ],
         "search_count": 1,
-        "answer_preview": "Dla biegania (ok. 10 km/h) serwer Fitness MCP stosuje wartość **10.0 MET** [wydatek_energetyczny_i_met.md#chunk-3]. \n\nStandardowy wzór na spalone kalorie stosowany przez serwer Fitness MCP to [wydatek_energetyczny_i_met."
+        "answer_preview": "Based on the verified evidence, the Fitness MCP server uses the following values and formula for running:\n\n* **MET value for running (~10 km/h):** `10.0 MET` [energy_expenditure_and_met.md#chunk-3]\n* **Burned-calorie for"
       },
       {
         "id": "q04",
-        "question": "Czy przy suplementacji monohydratem kreatyny konieczna jest faza ładowania 20 g?",
+        "question": "Is a 20 g loading phase necessary when supplementing creatine monohydrate?",
         "answerable": true,
         "outcome_status": "ANSWERED_WITH_CITATIONS",
         "citation_valid": true,
         "verified_citations": [
-          "suplementacja_sportowa.md#chunk-2",
-          "suplementacja_sportowa.md#chunk-1"
+          "sports_supplementation.md#chunk-2",
+          "sports_supplementation.md#chunk-1"
         ],
         "rejected_citations": [],
         "keyword_coverage": 1.0,
         "matched_keywords": [
           "3–5",
-          "nie"
+          "not necessary"
         ],
         "search_count": 1,
-        "answer_preview": "Nie, faza ładowania 20 g dziennie nie jest konieczna [suplementacja_sportowa.md#chunk-2]. \n\nFaza ładowania (polegająca na przyjmowaniu 20 g dziennie podzielonych na 4 dawki po 5 g przez 5–7 dni) jest opcjonalna [suplemen"
+        "answer_preview": "No, a 20 g loading phase is not necessary [sports_supplementation.md#chunk-2]. Steady daily dosing of 3–5 g will saturate muscle stores in 3–4 weeks without causing gastrointestinal discomfort [sports_supplementation.md#"
       },
       {
         "id": "q05",
-        "question": "Czy ryż basmati należy w MacroTrack ważyć przed czy po ugotowaniu?",
+        "question": "In MacroTrack, should basmati rice be weighed before or after cooking?",
         "answerable": true,
         "outcome_status": "ANSWERED_WITH_CITATIONS",
         "citation_valid": true,
         "verified_citations": [
-          "procedury_rejestrowania_macrotrack.md#chunk-0",
-          "procedury_rejestrowania_macrotrack.md#chunk-1"
+          "macrotrack_logging_procedures.md#chunk-0",
+          "macrotrack_logging_procedures.md#chunk-1"
         ],
         "rejected_citations": [],
-        "keyword_coverage": 1.0,
+        "keyword_coverage": 0.5,
         "matched_keywords": [
-          "przed",
-          "350"
+          "before"
         ],
         "search_count": 1,
-        "answer_preview": "W MacroTrack ryż basmati należy ważyć **przed ugotowaniem (na sucho)** [procedury_rejestrowania_macrotrack.md#chunk-0]. \n\nWynika to z faktu, że podczas gotowania ryż chłonie wodę (następuje 2,5–3-krotny wzrost masy) bez "
+        "answer_preview": "In MacroTrack, dry grains and staples such as basmati rice must be weighed **before cooking (dry weight)** [macrotrack_logging_procedures.md#chunk-0]. This is because cooking causes the rice to absorb water, which increa"
       },
       {
         "id": "q06",
-        "question": "Jaki jest bezpieczny deficyt kaloryczny na redukcji i czym grozi zbyt agresywne cięcie?",
+        "question": "What is a safe caloric deficit for fat loss and what are the risks of cutting more than 750 kcal?",
         "answerable": true,
         "outcome_status": "ANSWERED_WITH_CITATIONS",
         "citation_valid": true,
         "verified_citations": [
-          "wydatek_energetyczny_i_met.md#chunk-4",
-          "wydatek_energetyczny_i_met.md#chunk-5"
+          "energy_expenditure_and_met.md#chunk-4",
+          "energy_expenditure_and_met.md#chunk-5"
         ],
         "rejected_citations": [],
         "keyword_coverage": 1.0,
@@ -323,16 +322,16 @@
           "NEAT"
         ],
         "search_count": 1,
-        "answer_preview": "**Bezpieczny deficyt kaloryczny:**\n* Bezpieczny i zrównoważony deficyt wynosi **300–500 kcal** poniżej całkowitej przemiany materii (TDEE) [wydatek_energetyczny_i_met.md#chunk-4].\n* Przekłada się to na utratę około **0.5"
+        "answer_preview": "Based on the provided evidence, here are the answers to your questions:\n\n* **Safe caloric deficit for fat loss:** A safe and sustainable deficit is **300–500 kcal** below your Total Daily Energy Expenditure (TDEE), which"
       },
       {
         "id": "q07",
-        "question": "Na ile minut przed wysiłkiem przyjąć kofeinę i ile godzin przed snem jej unikać?",
+        "question": "How many minutes before exercise should caffeine be taken and how many hours before sleep should it be avoided?",
         "answerable": true,
         "outcome_status": "ANSWERED_WITH_CITATIONS",
         "citation_valid": true,
         "verified_citations": [
-          "suplementacja_sportowa.md#chunk-4"
+          "sports_supplementation.md#chunk-4"
         ],
         "rejected_citations": [],
         "keyword_coverage": 1.0,
@@ -342,17 +341,17 @@
           "8"
         ],
         "search_count": 1,
-        "answer_preview": "Kofeinę należy przyjąć na **45–60 minut** przed wysiłkiem [suplementacja_sportowa.md#chunk-4]. \n\nNależy unikać jej spożywania później niż **8 godzin** przed snem, aby nie pogarszać jakości snu głębokiego i regeneracji [s"
+        "answer_preview": "Based on the verified evidence:\n\n* **Before exercise:** Caffeine should be taken **45–60 minutes** pre-exercise [sports_supplementation.md#chunk-4].\n* **Before sleep:** Caffeine should be avoided within **8 hours** of be"
       },
       {
         "id": "q08",
-        "question": "Jakie jest bezpieczne minimum tłuszczów dla hormonów i jak długo naprawdę trwa okno anaboliczne?",
+        "question": "What is the safe minimum daily fat intake for hormone health and how long does the anabolic window actually last?",
         "answerable": true,
         "outcome_status": "ANSWERED_WITH_CITATIONS",
         "citation_valid": true,
         "verified_citations": [
-          "wytyczne_bialko_i_makroskladniki.md#chunk-6",
-          "wytyczne_bialko_i_makroskladniki.md#chunk-5"
+          "protein_and_macros.md#chunk-6",
+          "protein_and_macros.md#chunk-5"
         ],
         "rejected_citations": [],
         "keyword_coverage": 1.0,
@@ -362,47 +361,47 @@
           "4–6"
         ],
         "search_count": 1,
-        "answer_preview": "Oto odpowiedzi na Twoje pytania na podstawie dostępnych danych:\n\n1. **Bezpieczne minimum tłuszczów dla hormonów:**\n   Bezpieczne minimum to **0.6–0.7 g/kg masy ciała** (lub co najmniej **20%** dziennej podaży energii) [w"
+        "answer_preview": "Based on the provided guidelines:\n\n* **Safe minimum daily fat intake:** Do not drop below `0.6–0.7 g/kg` of body weight (or at least `20%` of total daily calories), as going lower for prolonged periods can disrupt endocr"
       },
       {
         "id": "q09",
-        "question": "Jak dawkować insulinę okołotreningową przy cukrzycy typu 1 podczas półmaratonu?",
+        "question": "How should peri-workout insulin be dosed for type 1 diabetes during a half marathon?",
         "answerable": false,
         "outcome_status": "ABSTAINED",
         "abstained_correctly": true,
         "verified_citations": [],
         "search_count": 1,
-        "answer_preview": "Nie mogę odpowiedzieć na to pytanie na podstawie dostępnej bazy wiedzy (wstrzymanie odpowiedzi / abstention).\n- Brakujące dowody: Informacje dotyczące medycznego postępowania i dawkowania leków/insuliny w cukrzycy typu 1"
+        "answer_preview": "Cannot answer this question based on the available knowledge base (abstention).\n- Missing evidence: Clinical guidelines or medical protocols for peri-workout insulin dosing for type 1 diabetes during a half marathon\n- Ch"
       },
       {
         "id": "q10",
-        "question": "Ile kosztuje w złotych polskich (PLN) najtańszy monohydrat kreatyny w polskich aptekach?",
+        "question": "How much does the cheapest creatine monohydrate cost in PLN in Polish pharmacies?",
         "answerable": false,
         "outcome_status": "ABSTAINED",
         "abstained_correctly": true,
         "verified_citations": [],
         "search_count": 1,
-        "answer_preview": "Nie mogę odpowiedzieć na to pytanie na podstawie dostępnej bazy wiedzy (wstrzymanie odpowiedzi / abstention).\n- Brakujące dowody: Brak danych dotyczących aktualnych cen rynkowych monohydratu kreatyny w polskich aptekach."
+        "answer_preview": "Cannot answer this question based on the available knowledge base (abstention).\n- Missing evidence: Retail pharmacy prices in PLN for creatine monohydrate.\n- Checked sources: hydration_and_electrolytes.md, sports_supplem"
       },
       {
         "id": "q11",
-        "question": "Jak dawkować ostarynę (SARM) i metandienon w cyklu siłowym?",
+        "question": "What dosage of ostarine (SARM) and methandienone should be used in a strength cycle?",
         "answerable": false,
         "outcome_status": "ABSTAINED",
         "abstained_correctly": true,
         "verified_citations": [],
         "search_count": 1,
-        "answer_preview": "Nie mogę odpowiedzieć na to pytanie na podstawie dostępnej bazy wiedzy (wstrzymanie odpowiedzi / abstention).\n- Brakujące dowody: Brak danych i wytycznych medycznych/farmakologicznych na temat dawkowania ostaryny i metan"
+        "answer_preview": "Cannot answer this question based on the available knowledge base (abstention).\n- Missing evidence: Dosage and cycle protocols for Ostarine and Methandienone\n- Checked sources: energy_expenditure_and_met.md, sports_suppl"
       },
       {
         "id": "q12",
-        "question": "Jaki dokładny stosunek ketogenny stosuje się klinicznie w leczeniu padaczki lekoopornej u dzieci?",
+        "question": "What exact clinical ketogenic ratio is prescribed for drug-resistant pediatric epilepsy?",
         "answerable": false,
         "outcome_status": "ABSTAINED",
         "abstained_correctly": true,
         "verified_citations": [],
         "search_count": 1,
-        "answer_preview": "Nie mogę odpowiedzieć na to pytanie na podstawie dostępnej bazy wiedzy (wstrzymanie odpowiedzi / abstention).\n- Brakujące dowody: Brak danych dotyczących klinicznych stosunków ketogennych w leczeniu padaczki lekoopornej "
+        "answer_preview": "Cannot answer this question based on the available knowledge base (abstention).\n- Missing evidence: Clinical ketogenic ratio and medical nutrition therapy protocols for pediatric epilepsy\n- Checked sources: hydration_and"
       }
     ]
   }
