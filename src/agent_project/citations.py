@@ -9,11 +9,11 @@ from __future__ import annotations
 import re
 from typing import Any, Dict, List, Sequence, Set
 
-# Match standalone [...] tags (not markdown links [...](...))
+# Match standalone [...] tags (excluding markdown links [...](...))
 _BRACKET_TAG_RE = re.compile(r"\[([^\[\]]+)\](?!\()")
 _DOC_REF_RE = re.compile(r"^[A-Za-z0-9_.\-]+\.(?:md|txt|pdf|docx)(?:#chunk-\d+)?$", re.IGNORECASE)
 _TOOL_REF_RE = re.compile(r"^tool:[A-Za-z0-9_]+$")
-_NUMERIC_OR_SOURCE_RE = re.compile(r"^(?:\d+|source:.+|źródło:.+)$", re.IGNORECASE)
+_NUMERIC_OR_SOURCE_RE = re.compile(r"^(?:\d+|source:.+)$", re.IGNORECASE)
 
 
 def extract_citation_tokens(text: str) -> List[str]:
@@ -23,7 +23,6 @@ def extract_citation_tokens(text: str) -> List[str]:
         raw_inside = match.group(1).strip()
         if not raw_inside:
             continue
-        # Support multiple comma/semicolon separated citations inside one bracket
         parts = [p.strip() for p in re.split(r"[,;]", raw_inside) if p.strip()]
         for part in parts:
             if (
@@ -52,7 +51,6 @@ def strip_rejected_citations(text: str, rejected: Sequence[str]) -> str:
         return "[" + ", ".join(kept) + "]"
 
     cleaned = _BRACKET_TAG_RE.sub(_replace, text)
-    # Collapse leftover double spaces before punctuation
     cleaned = re.sub(r"\s{2,}", " ", cleaned)
     cleaned = re.sub(r"\s+([.,;:])", r"\1", cleaned)
     return cleaned.strip()

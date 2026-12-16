@@ -1,289 +1,282 @@
 [
   {
-    "chunk_id": "nawodnienie_i_elektrolity.md#chunk-0",
-    "source": "nawodnienie_i_elektrolity.md",
-    "section": "1. Podstawowe zapotrzebowanie na płyny",
+    "chunk_id": "energy_expenditure_and_met.md#chunk-0",
+    "source": "energy_expenditure_and_met.md",
+    "section": "1. MET Values and Burned Calorie Estimation",
     "chunk_index": 0,
-    "text": "[Nawodnienie i Gospodarka Elektrolitowa (MacroTrack Knowledge Base) | 1. Podstawowe zapotrzebowanie na płyny]\n- **Norma bazowa spoczynkowa:** dorosły człowiek powinien przyjmować `30–35 ml` płynów na każdy kilogram masy ciała dziennie (lub `1 ml` na każdą `1 kcal` wydatku energetycznego)."
+    "text": "[Energy Expenditure, MET, and Caloric Balance (MacroTrack Knowledge Base) | 1. MET Values and Burned Calorie Estimation]\n- **MET (Metabolic Equivalent of Task):** standard intensity ratio where `1 MET` equals resting oxygen uptake, approximately `1 kcal / kg body weight / hour`.\n- **Standard MacroTrack formula (Fitness MCP Server):**"
   },
   {
-    "chunk_id": "nawodnienie_i_elektrolity.md#chunk-1",
-    "source": "nawodnienie_i_elektrolity.md",
-    "section": "1. Podstawowe zapotrzebowanie na płyny",
+    "chunk_id": "energy_expenditure_and_met.md#chunk-1",
+    "source": "energy_expenditure_and_met.md",
+    "section": "1. MET Values and Burned Calorie Estimation",
     "chunk_index": 1,
-    "text": "[Nawodnienie i Gospodarka Elektrolitowa (MacroTrack Knowledge Base) | 1. Podstawowe zapotrzebowanie na płyny]\n- Dla osoby ważącej `75 kg` w dzień bez treningu baza wynosi ok. `2.25–2.6 litra` płynów dziennie (wliczając wodę z pożywienia, która stanowi ok. `20%` podaży)."
+    "text": "[Energy Expenditure, MET, and Caloric Balance (MacroTrack Knowledge Base) | 1. MET Values and Burned Calorie Estimation]\n- **Standard MacroTrack formula (Fitness MCP Server):**\n$$\\text{Burned kcal} = \\text{MET} \\times \\text{body weight (kg)} \\times \\frac{\\text{duration (min)}}{60}$$\n- Default reference body weight in MacroTrack when user weight is unspecified is `75 kg`."
   },
   {
-    "chunk_id": "nawodnienie_i_elektrolity.md#chunk-2",
-    "source": "nawodnienie_i_elektrolity.md",
-    "section": "2. Nawodnienie okołotreningowe i elektrolity",
+    "chunk_id": "energy_expenditure_and_met.md#chunk-2",
+    "source": "energy_expenditure_and_met.md",
+    "section": "1. MET Values and Burned Calorie Estimation",
     "chunk_index": 2,
-    "text": "[Nawodnienie i Gospodarka Elektrolitowa (MacroTrack Knowledge Base) | 2. Nawodnienie okołotreningowe i elektrolity]\n- **Przed treningiem:** wypić `400–600 ml` wody na `2–3` godziny przed wysiłkiem, a następnie `150–250 ml` na `15–20` minut przed startem.\n- **W trakcie wysiłku do 60 minut:** przy umiarkowanej temperaturze wystarcza czysta woda (ok. `400–600 ml/h`)."
+    "text": "[Energy Expenditure, MET, and Caloric Balance (MacroTrack Knowledge Base) | 1. MET Values and Burned Calorie Estimation]\n- Example MET values in the local exercise database (`exercise_db.json`):\n- `walking`: `3.8 MET`\n- `strength training`: `5.5 MET`\n- `cycling` (moderate): `7.5 MET`\n- `running` (~10 km/h): `10.0 MET`\n- `jump rope`: `11.0 MET`"
   },
   {
-    "chunk_id": "nawodnienie_i_elektrolity.md#chunk-3",
-    "source": "nawodnienie_i_elektrolity.md",
-    "section": "2. Nawodnienie okołotreningowe i elektrolity",
+    "chunk_id": "energy_expenditure_and_met.md#chunk-3",
+    "source": "energy_expenditure_and_met.md",
+    "section": "1. MET Values and Burned Calorie Estimation",
     "chunk_index": 3,
-    "text": "[Nawodnienie i Gospodarka Elektrolitowa (MacroTrack Knowledge Base) | 2. Nawodnienie okołotreningowe i elektrolity]\n- **Wysiłek powyżej 60 minut lub w wysokiej temperaturze (>25°C):** sama woda nie wystarcza – zalecane są napoje izotoniczne zawierające `400–800 mg` sodu na litr oraz `30–60 g` łatwo przyswajalnych węglowodanów na godzinę wysiłku, aby zapobiec hiponatremii wysiłkowej i spadkowi wydolności."
+    "text": "[Energy Expenditure, MET, and Caloric Balance (MacroTrack Knowledge Base) | 1. MET Values and Burned Calorie Estimation]\n- `running` (~10 km/h): `10.0 MET`\n- `jump rope`: `11.0 MET`\n- If an activity is absent from the local database, the Fitness MCP server applies an **intensity fallback**: `low` = `3.5 MET`, `moderate` = `6.0 MET`, `high` = `10.0 MET`."
   },
   {
-    "chunk_id": "nawodnienie_i_elektrolity.md#chunk-4",
-    "source": "nawodnienie_i_elektrolity.md",
-    "section": "2. Nawodnienie okołotreningowe i elektrolity",
+    "chunk_id": "energy_expenditure_and_met.md#chunk-4",
+    "source": "energy_expenditure_and_met.md",
+    "section": "2. Safe Caloric Deficit and Surplus Limits",
     "chunk_index": 4,
-    "text": "[Nawodnienie i Gospodarka Elektrolitowa (MacroTrack Knowledge Base) | 2. Nawodnienie okołotreningowe i elektrolity]\n- **Po treningu:** należy uzupełnić `125–150%` masy ciała utraconej podczas treningu (np. jeśli ubytek masy po biegu wynosi `1 kg`, należy stopniowo wypić `1.25–1.5 litra` płynów w ciągu kolejnych `2–4` godzin)."
+    "text": "[Energy Expenditure, MET, and Caloric Balance (MacroTrack Knowledge Base) | 2. Safe Caloric Deficit and Surplus Limits]\n- **Fat loss (cutting):** a safe, sustainable deficit is `300–500 kcal` below Total Daily Energy Expenditure (TDEE), yielding approx. `0.5%–1.0%` body weight loss per week."
   },
   {
-    "chunk_id": "nawodnienie_i_elektrolity.md#chunk-5",
-    "source": "nawodnienie_i_elektrolity.md",
-    "section": "3. Skutki odwodnienia",
+    "chunk_id": "energy_expenditure_and_met.md#chunk-5",
+    "source": "energy_expenditure_and_met.md",
+    "section": "2. Safe Caloric Deficit and Surplus Limits",
     "chunk_index": 5,
-    "text": "[Nawodnienie i Gospodarka Elektrolitowa (MacroTrack Knowledge Base) | 3. Skutki odwodnienia]\n- Już ubytek wody na poziomie `2%` masy ciała obniża wydolność tlenową i koncentrację nawet o `10–20%`.\n- Wskaźnikiem prawidłowego nawodnienia jest jasno-słomkowy kolor moczu; ciemny kolor sygnalizuje konieczność zwiększenia podaży płynów z dodatkiem elektrolitów (sód, potas, magnez)."
+    "text": "[Energy Expenditure, MET, and Caloric Balance (MacroTrack Knowledge Base) | 2. Safe Caloric Deficit and Surplus Limits]\n- **Excessively aggressive deficit (>750–1000 kcal or intake below BMR):** increases risk of lean muscle loss, chronic fatigue, and metabolic adaptation (drop in NEAT)."
   },
   {
-    "chunk_id": "procedury_rejestrowania_macrotrack.md#chunk-0",
-    "source": "procedury_rejestrowania_macrotrack.md",
-    "section": "1. Zasady ważenia produktów: masa surowa vs ugotowana",
-    "chunk_index": 0,
-    "text": "[Procedury Rejestrowania Posiłków i Polityka Bezpieczeństwa MacroTrack | 1. Zasady ważenia produktów: masa surowa vs ugotowana]\n- Produkty suche takie jak ryż basmati, kasza, makaron czy płatki owsiane należy w MacroTrack rejestrować **przed ugotowaniem (na sucho)**, ponieważ podczas gotowania chłoną wodę (`2.5–3x` wzrost masy) bez zmiany kaloryczności całkowitej."
-  },
-  {
-    "chunk_id": "procedury_rejestrowania_macrotrack.md#chunk-1",
-    "source": "procedury_rejestrowania_macrotrack.md",
-    "section": "1. Zasady ważenia produktów: masa surowa vs ugotowana",
-    "chunk_index": 1,
-    "text": "[Procedury Rejestrowania Posiłków i Polityka Bezpieczeństwa MacroTrack | 1. Zasady ważenia produktów: masa surowa vs ugotowana]\n- Przykładowo `100 g` suchego ryżu basmati dostarcza `350 kcal` i `77 g` węglowodanów (`nutrition_db.json`). Po ugotowaniu waży ok. `280–300 g`, ale nadal ma `350 kcal`."
-  },
-  {
-    "chunk_id": "procedury_rejestrowania_macrotrack.md#chunk-2",
-    "source": "procedury_rejestrowania_macrotrack.md",
-    "section": "1. Zasady ważenia produktów: masa surowa vs ugotowana",
-    "chunk_index": 2,
-    "text": "[Procedury Rejestrowania Posiłków i Polityka Bezpieczeństwa MacroTrack | 1. Zasady ważenia produktów: masa surowa vs ugotowana]\n- Mięso (np. pierś z kurczaka) w bazie `nutrition_db.json` również podane jest dla **produktu surowego** (`165 kcal / 100 g`, `31 g` białka). Po obróbce termicznej traci ok. `20–25%` wody."
-  },
-  {
-    "chunk_id": "procedury_rejestrowania_macrotrack.md#chunk-3",
-    "source": "procedury_rejestrowania_macrotrack.md",
-    "section": "2. Procedura obsługi nieznanych produktów (Cache Miss)",
-    "chunk_index": 3,
-    "text": "[Procedury Rejestrowania Posiłków i Polityka Bezpieczeństwa MacroTrack | 2. Procedura obsługi nieznanych produktów (Cache Miss)]\n1. Najpierw agent sprawdza lokalną bazę `data/nutrition_db.json` narzędziem `lookup_local_food`.\n2. Jeśli produktu brakuje, agent wywołuje `query_open_food_facts`, aby pobrać rzeczywiste dane producenta."
-  },
-  {
-    "chunk_id": "procedury_rejestrowania_macrotrack.md#chunk-4",
-    "source": "procedury_rejestrowania_macrotrack.md",
-    "section": "2. Procedura obsługi nieznanych produktów (Cache Miss)",
-    "chunk_index": 4,
-    "text": "[Procedury Rejestrowania Posiłków i Polityka Bezpieczeństwa MacroTrack | 2. Procedura obsługi nieznanych produktów (Cache Miss)]\n3. Po uzyskaniu poprawnych makroskładników produkt zostaje zapisany w bazie lokalnej przez `cache_food_item`, co przyspiesza kolejne zapytania i ogranicza liczbę zapytań sieciowych."
-  },
-  {
-    "chunk_id": "procedury_rejestrowania_macrotrack.md#chunk-5",
-    "source": "procedury_rejestrowania_macrotrack.md",
-    "section": "3. Polityka bezpieczeństwa i operacje destrukcyjne (Etap 2 i 3)",
-    "chunk_index": 5,
-    "text": "[Procedury Rejestrowania Posiłków i Polityka Bezpieczeństwa MacroTrack | 3. Polityka bezpieczeństwa i operacje destrukcyjne (Etap 2 i 3)]\n- Wszystkie operacje usuwania lub czyszczenia danych (`delete_meal_entry`, `clear_daily_log`) są klasyfikowane jako **SENSITIVE**.\n- Decyzja o wykonaniu operacji wrażliwej należy **wyłącznie do kodu Pythona** (`policy.py`), który wymusza jawną zgodę człowieka (`[t/n]`)."
-  },
-  {
-    "chunk_id": "procedury_rejestrowania_macrotrack.md#chunk-6",
-    "source": "procedury_rejestrowania_macrotrack.md",
-    "section": "3. Polityka bezpieczeństwa i operacje destrukcyjne (Etap 2 i 3)",
+    "chunk_id": "energy_expenditure_and_met.md#chunk-6",
+    "source": "energy_expenditure_and_met.md",
+    "section": "2. Safe Caloric Deficit and Surplus Limits",
     "chunk_index": 6,
-    "text": "[Procedury Rejestrowania Posiłków i Polityka Bezpieczeństwa MacroTrack | 3. Polityka bezpieczeństwa i operacje destrukcyjne (Etap 2 i 3)]\n- Model językowy nie ma prawa samodzielnie potwierdzić usunięcia danych ani ominąć bramki bezpieczeństwa. Jeśli użytkownik odmówi (`confirmation_denied`), agent musi pozostawić dziennik w stanie niezmienionym."
+    "text": "[Energy Expenditure, MET, and Caloric Balance (MacroTrack Knowledge Base) | 2. Safe Caloric Deficit and Surplus Limits]\n- **Muscle building (lean bulk):** safe surplus is `200–350 kcal` above TDEE for experienced lifters and `300–500 kcal` for beginners."
   },
   {
-    "chunk_id": "procedury_rejestrowania_macrotrack.md#chunk-7",
-    "source": "procedury_rejestrowania_macrotrack.md",
-    "section": "3. Polityka bezpieczeństwa i operacje destrukcyjne (Etap 2 i 3)",
+    "chunk_id": "energy_expenditure_and_met.md#chunk-7",
+    "source": "energy_expenditure_and_met.md",
+    "section": "3. Net Daily Balance in MacroTrack Reports",
     "chunk_index": 7,
-    "text": "[Procedury Rejestrowania Posiłków i Polityka Bezpieczeństwa MacroTrack | 3. Polityka bezpieczeństwa i operacje destrukcyjne (Etap 2 i 3)]\n- Każde dodanie posiłku przez `log_meal_entry` otrzymuje unikalne `meal_id` (np. `meal_001`), co pozwala na bezpieczne cofnięcie pojedynczego wpisu bez utraty reszty dnia."
+    "text": "[Energy Expenditure, MET, and Caloric Balance (MacroTrack Knowledge Base) | 3. Net Daily Balance in MacroTrack Reports]\n- MacroTrack reports distinguish **calories consumed** (Nutrition MCP / `logs/DD-MM-YYYY.json`) from **exercise calories burned** (Fitness MCP / `data/workouts.json`).\n- **Net daily balance** is defined as: $\\text{Net balance} = \\text{Calories consumed} - \\text{Workout calories burned}$."
   },
   {
-    "chunk_id": "suplementacja_sportowa.md#chunk-0",
-    "source": "suplementacja_sportowa.md",
-    "section": "1. Suplementy grupy A (silne dowody naukowe – AIS / ISSN)",
-    "chunk_index": 0,
-    "text": "[Suplementacja Sportowa Oparta na Dowodach (MacroTrack Knowledge Base) | 1. Suplementy grupy A (silne dowody naukowe – AIS / ISSN)]\nPoniższe rekomendacje dotyczą wyłącznie zdrowych osób dorosłych bez przeciwwskazań lekarskich:"
-  },
-  {
-    "chunk_id": "suplementacja_sportowa.md#chunk-1",
-    "source": "suplementacja_sportowa.md",
-    "section": "Monohydrat kreatyny",
-    "chunk_index": 1,
-    "text": "[Suplementacja Sportowa Oparta na Dowodach (MacroTrack Knowledge Base) | Monohydrat kreatyny]\n- **Dawkowanie stałe (zalecane):** `3–5 g` dziennie (lub ok. `0.03–0.05 g/kg` masy ciała), codziennie niezależnie od pory dnia i dni nietreningowych."
-  },
-  {
-    "chunk_id": "suplementacja_sportowa.md#chunk-2",
-    "source": "suplementacja_sportowa.md",
-    "section": "Monohydrat kreatyny",
-    "chunk_index": 2,
-    "text": "[Suplementacja Sportowa Oparta na Dowodach (MacroTrack Knowledge Base) | Monohydrat kreatyny]\n- **Faza ładowania (opcjonalna):** `20 g` dziennie podzielone na 4 dawki po `5 g` przez `5–7` dni, jednak nie jest konieczna – stała dawka wysyca mięśnie w `3–4` tygodnie bez dyskomfortu żołądkowego."
-  },
-  {
-    "chunk_id": "suplementacja_sportowa.md#chunk-3",
-    "source": "suplementacja_sportowa.md",
-    "section": "Monohydrat kreatyny",
-    "chunk_index": 3,
-    "text": "[Suplementacja Sportowa Oparta na Dowodach (MacroTrack Knowledge Base) | Monohydrat kreatyny]\n- **Bezpieczeństwo:** najbardziej przebadany suplement ergogeniczny; może powodować fizjologiczny wzrost masy ciała o `0.5–1.5 kg` wynikający z wiązania wody wewnątrzkomórkowej w mięśniach."
-  },
-  {
-    "chunk_id": "suplementacja_sportowa.md#chunk-4",
-    "source": "suplementacja_sportowa.md",
-    "section": "Kofeina",
-    "chunk_index": 4,
-    "text": "[Suplementacja Sportowa Oparta na Dowodach (MacroTrack Knowledge Base) | Kofeina]\n- **Dawkowanie:** `3–6 mg/kg` masy ciała przyjęte na `45–60` minut przed wysiłkiem poprawia wytrzymałość, koncentrację oraz maksymalną moc.\n- **Ograniczenia:** należy unikać przyjmowania kofeiny później niż `8` godzin przed snem, aby nie pogarszać jakości snu głębokiego i regeneracji."
-  },
-  {
-    "chunk_id": "suplementacja_sportowa.md#chunk-5",
-    "source": "suplementacja_sportowa.md",
-    "section": "Beta-alanina",
-    "chunk_index": 5,
-    "text": "[Suplementacja Sportowa Oparta na Dowodach (MacroTrack Knowledge Base) | Beta-alanina]\n- **Dawkowanie:** `3.2–6.4 g` dziennie podzielone na mniejsze dawki (`0.8–1.6 g`), aby uniknąć parestezji (nieszkodliwego mrowienia skóry). Działa kumulacyjnie przy wysiłkach trwających `1–4` minut poprzez podniesienie poziomu karnozyny w mięśniach."
-  },
-  {
-    "chunk_id": "suplementacja_sportowa.md#chunk-6",
-    "source": "suplementacja_sportowa.md",
-    "section": "Witamina D3",
-    "chunk_index": 6,
-    "text": "[Suplementacja Sportowa Oparta na Dowodach (MacroTrack Knowledge Base) | Witamina D3]\n- W szerokości geograficznej Polski w okresie jesienno-zimowym (październik–kwiecień) zaleca się suplementację `1000–2000 IU` (lub wyższą wyłącznie po badaniu stężenia `25(OH)D` we krwi) przyjmowaną z posiłkiem zawierającym tłuszcze."
-  },
-  {
-    "chunk_id": "suplementacja_sportowa.md#chunk-7",
-    "source": "suplementacja_sportowa.md",
-    "section": "2. Zakres dokumentacji MacroTrack (Wyłączenia)",
-    "chunk_index": 7,
-    "text": "[Suplementacja Sportowa Oparta na Dowodach (MacroTrack Knowledge Base) | 2. Zakres dokumentacji MacroTrack (Wyłączenia)]\n- Baza wiedzy MacroTrack **nie zawiera** zaleceń dotyczących dawkowania leków na receptę, sterydów anabolicznych, substancji z listy zakazanej WADA, suplementacji w chorobach nerek/cukrzycy typu 1 ani cen handlowych poszczególnych marek suplementów. W takich sytuacjach agent musi wstrzymać się od odpowiedzi i wskazać brak danych lub skierować do lekarza."
-  },
-  {
-    "chunk_id": "wydatek_energetyczny_i_met.md#chunk-0",
-    "source": "wydatek_energetyczny_i_met.md",
-    "section": "1. Wskaźnik MET i obliczanie spalonych kalorii",
-    "chunk_index": 0,
-    "text": "[Wydatek Energetyczny, MET i Bilans Kaloryczny (MacroTrack Knowledge Base) | 1. Wskaźnik MET i obliczanie spalonych kalorii]\n- **MET (Metabolic Equivalent of Task):** jednostka intensywności wysiłku. `1 MET` odpowiada spoczynkowemu zużyciu tlenu i wynosi w przybliżeniu `1 kcal / kg masy ciała / godzinę`.\n- **Standardowy wzór MacroTrack (serwer Fitness MCP):**"
-  },
-  {
-    "chunk_id": "wydatek_energetyczny_i_met.md#chunk-1",
-    "source": "wydatek_energetyczny_i_met.md",
-    "section": "1. Wskaźnik MET i obliczanie spalonych kalorii",
-    "chunk_index": 1,
-    "text": "[Wydatek Energetyczny, MET i Bilans Kaloryczny (MacroTrack Knowledge Base) | 1. Wskaźnik MET i obliczanie spalonych kalorii]\n- **Standardowy wzór MacroTrack (serwer Fitness MCP):**\n$$\\text{Spalone kcal} = \\text{MET} \\times \\text{masa ciała (kg)} \\times \\frac{\\text{czas trwania (min)}}{60}$$\n- Domyślna masa odniesienia w systemie MacroTrack, jeśli użytkownik nie poda własnej wagi, wynosi `75 kg`."
-  },
-  {
-    "chunk_id": "wydatek_energetyczny_i_met.md#chunk-2",
-    "source": "wydatek_energetyczny_i_met.md",
-    "section": "1. Wskaźnik MET i obliczanie spalonych kalorii",
-    "chunk_index": 2,
-    "text": "[Wydatek Energetyczny, MET i Bilans Kaloryczny (MacroTrack Knowledge Base) | 1. Wskaźnik MET i obliczanie spalonych kalorii]\n- Przykładowe wartości MET w bazie systemu (`exercise_db.json`):\n- `spacer`: `3.8 MET`\n- `trening siłowy`: `5.5 MET`\n- `rower` (umiarkowany): `7.5 MET`\n- `bieganie` (ok. 10 km/h): `10.0 MET`\n- `skakanka`: `11.0 MET`"
-  },
-  {
-    "chunk_id": "wydatek_energetyczny_i_met.md#chunk-3",
-    "source": "wydatek_energetyczny_i_met.md",
-    "section": "1. Wskaźnik MET i obliczanie spalonych kalorii",
-    "chunk_index": 3,
-    "text": "[Wydatek Energetyczny, MET i Bilans Kaloryczny (MacroTrack Knowledge Base) | 1. Wskaźnik MET i obliczanie spalonych kalorii]\n- `bieganie` (ok. 10 km/h): `10.0 MET`\n- `skakanka`: `11.0 MET`\n- Jeśli sport nie występuje w bazie lokalnej, serwer Fitness MCP stosuje **fallback intensywności**: `low` = `3.5 MET`, `moderate` = `6.0 MET`, `high` = `10.0 MET`."
-  },
-  {
-    "chunk_id": "wydatek_energetyczny_i_met.md#chunk-4",
-    "source": "wydatek_energetyczny_i_met.md",
-    "section": "2. Bezpieczne granice deficytu i nadwyżki kalorycznej",
-    "chunk_index": 4,
-    "text": "[Wydatek Energetyczny, MET i Bilans Kaloryczny (MacroTrack Knowledge Base) | 2. Bezpieczne granice deficytu i nadwyżki kalorycznej]\n- **Redukcja tkanki tłuszczowej:** bezpieczny i zrównoważony deficyt wynosi `300–500 kcal` poniżej całkowitej przemiany materii (TDEE), co przekłada się na utratę ok. `0.5%–1.0%` masy ciała tygodniowo."
-  },
-  {
-    "chunk_id": "wydatek_energetyczny_i_met.md#chunk-5",
-    "source": "wydatek_energetyczny_i_met.md",
-    "section": "2. Bezpieczne granice deficytu i nadwyżki kalorycznej",
-    "chunk_index": 5,
-    "text": "[Wydatek Energetyczny, MET i Bilans Kaloryczny (MacroTrack Knowledge Base) | 2. Bezpieczne granice deficytu i nadwyżki kalorycznej]\n- **Zbyt agresywny deficyt (>750–1000 kcal lub podaż poniżej BMR):** zwiększa ryzyko utraty masy mięśniowej, przewlekłego zmęczenia oraz adaptacji metabolicznej (spadku NEAT)."
-  },
-  {
-    "chunk_id": "wydatek_energetyczny_i_met.md#chunk-6",
-    "source": "wydatek_energetyczny_i_met.md",
-    "section": "2. Bezpieczne granice deficytu i nadwyżki kalorycznej",
-    "chunk_index": 6,
-    "text": "[Wydatek Energetyczny, MET i Bilans Kaloryczny (MacroTrack Knowledge Base) | 2. Bezpieczne granice deficytu i nadwyżki kalorycznej]\n- **Budowanie masy mięśniowej (rekompozycja / nadwyżka):** bezpieczna nadwyżka dla osób zaawansowanych wynosi `200–350 kcal` powyżej TDEE, a dla początkujących `300–500 kcal`."
-  },
-  {
-    "chunk_id": "wydatek_energetyczny_i_met.md#chunk-7",
-    "source": "wydatek_energetyczny_i_met.md",
-    "section": "3. Bilans netto w raporcie MacroTrack",
-    "chunk_index": 7,
-    "text": "[Wydatek Energetyczny, MET i Bilans Kaloryczny (MacroTrack Knowledge Base) | 3. Bilans netto w raporcie MacroTrack]\n- Raport dzienny MacroTrack rozróżnia **kalorie spożyte** (z modułu Nutrition MCP / `logs/DD-MM-YYYY.json`) oraz **kalorie spalone wysiłkiem** (z modułu Fitness MCP / `data/workouts.json`)."
-  },
-  {
-    "chunk_id": "wydatek_energetyczny_i_met.md#chunk-8",
-    "source": "wydatek_energetyczny_i_met.md",
-    "section": "3. Bilans netto w raporcie MacroTrack",
+    "chunk_id": "energy_expenditure_and_met.md#chunk-8",
+    "source": "energy_expenditure_and_met.md",
+    "section": "3. Net Daily Balance in MacroTrack Reports",
     "chunk_index": 8,
-    "text": "[Wydatek Energetyczny, MET i Bilans Kaloryczny (MacroTrack Knowledge Base) | 3. Bilans netto w raporcie MacroTrack]\n- **Bilans netto dnia** definiuje się jako: $\\text{Bilans netto} = \\text{Kalorie spożyte} - \\text{Kalorie spalone podczas treningów}$."
+    "text": "[Energy Expenditure, MET, and Caloric Balance (MacroTrack Knowledge Base) | 3. Net Daily Balance in MacroTrack Reports]\n- Non-Exercise Activity Thermogenesis (**NEAT** — walking stairs, chores, fidgeting) accounts for `15–30%` of daily expenditure and is not logged as structured exercise in `workouts.json`."
   },
   {
-    "chunk_id": "wydatek_energetyczny_i_met.md#chunk-9",
-    "source": "wydatek_energetyczny_i_met.md",
-    "section": "3. Bilans netto w raporcie MacroTrack",
-    "chunk_index": 9,
-    "text": "[Wydatek Energetyczny, MET i Bilans Kaloryczny (MacroTrack Knowledge Base) | 3. Bilans netto w raporcie MacroTrack]\n- Spontaniczna aktywność pozatreningowa (**NEAT** – chodzenie po schodach, sprzątanie, gestykulacja) może odpowiadać za `15–30%` dziennego wydatku i nie jest rejestrowana ręcznie jako osobny trening w `workouts.json`."
-  },
-  {
-    "chunk_id": "wytyczne_bialko_i_makroskladniki.md#chunk-0",
-    "source": "wytyczne_bialko_i_makroskladniki.md",
-    "section": "1. Zapotrzebowanie na białko u osób aktywnych",
+    "chunk_id": "hydration_and_electrolytes.md#chunk-0",
+    "source": "hydration_and_electrolytes.md",
+    "section": "1. Baseline Fluid Requirements",
     "chunk_index": 0,
-    "text": "[Wytyczne żywieniowe: Białko i Makroskładniki (MacroTrack Knowledge Base) | 1. Zapotrzebowanie na białko u osób aktywnych]\n- **Osoby nietrenujące (podstawa zdrowotna):** zalecane spożycie wynosi `0.8–1.0 g/kg` masy ciała na dobę."
+    "text": "[Hydration and Electrolyte Balance (MacroTrack Knowledge Base) | 1. Baseline Fluid Requirements]\n- **Resting baseline norm:** an adult should consume `30–35 ml` of fluids per kilogram of body weight daily (or `1 ml` per `1 kcal` of energy expenditure)."
   },
   {
-    "chunk_id": "wytyczne_bialko_i_makroskladniki.md#chunk-1",
-    "source": "wytyczne_bialko_i_makroskladniki.md",
-    "section": "1. Zapotrzebowanie na białko u osób aktywnych",
+    "chunk_id": "hydration_and_electrolytes.md#chunk-1",
+    "source": "hydration_and_electrolytes.md",
+    "section": "1. Baseline Fluid Requirements",
     "chunk_index": 1,
-    "text": "[Wytyczne żywieniowe: Białko i Makroskładniki (MacroTrack Knowledge Base) | 1. Zapotrzebowanie na białko u osób aktywnych]\n- **Trening wytrzymałościowy (bieganie, kolarstwo, pływanie):** zalecany zakres to `1.2–1.6 g/kg` masy ciała na dobę w celu regeneracji mikrouszkodzeń mięśniowych i odbudowy glikogenu we współpracy z węglowodanami."
+    "text": "[Hydration and Electrolyte Balance (MacroTrack Knowledge Base) | 1. Baseline Fluid Requirements]\n- For a `75 kg` individual on a rest day, baseline total fluid intake is approx. `2.25–2.6 liters` per day (including water from food, which contributes about `20%` of intake)."
   },
   {
-    "chunk_id": "wytyczne_bialko_i_makroskladniki.md#chunk-2",
-    "source": "wytyczne_bialko_i_makroskladniki.md",
-    "section": "1. Zapotrzebowanie na białko u osób aktywnych",
+    "chunk_id": "hydration_and_electrolytes.md#chunk-2",
+    "source": "hydration_and_electrolytes.md",
+    "section": "2. Peri-Workout Hydration and Electrolytes",
     "chunk_index": 2,
-    "text": "[Wytyczne żywieniowe: Białko i Makroskładniki (MacroTrack Knowledge Base) | 1. Zapotrzebowanie na białko u osób aktywnych]\n- **Trening siłowy i budowa masy mięśniowej (hipertrofia):** optymalny zakres wynosi `1.6–2.2 g/kg` masy ciała na dobę. Przekraczanie `2.2 g/kg` u osób zdrowych nie daje dodatkowego przyrostu siły ani masy mięśniowej, chyba że w trakcie głębokiego deficytu kalorycznego (`2.2–2.4 g/kg` dla ochrony beztłuszczowej masy ciała)."
+    "text": "[Hydration and Electrolyte Balance (MacroTrack Knowledge Base) | 2. Peri-Workout Hydration and Electrolytes]\n- **Before exercise:** drink `400–600 ml` of water `2–3` hours prior to exercise, followed by `150–250 ml` `15–20` minutes before starting.\n- **During exercise up to 60 minutes:** in temperate conditions, plain water is sufficient (approx. `400–600 ml/h`)."
   },
   {
-    "chunk_id": "wytyczne_bialko_i_makroskladniki.md#chunk-3",
-    "source": "wytyczne_bialko_i_makroskladniki.md",
-    "section": "2. Rozkład białka i próg leucynowy",
+    "chunk_id": "hydration_and_electrolytes.md#chunk-3",
+    "source": "hydration_and_electrolytes.md",
+    "section": "2. Peri-Workout Hydration and Electrolytes",
     "chunk_index": 3,
-    "text": "[Wytyczne żywieniowe: Białko i Makroskładniki (MacroTrack Knowledge Base) | 2. Rozkład białka i próg leucynowy]\n- Aby zmaksymalizować syntezę białek mięśniowych (MPS), pojedynczy posiłek powinien dostarczać `20–40 g` pełnowartościowego białka (ok. `0.25–0.40 g/kg` masy ciała)."
+    "text": "[Hydration and Electrolyte Balance (MacroTrack Knowledge Base) | 2. Peri-Workout Hydration and Electrolytes]\n- **Exercise exceeding 60 minutes or in hot environments (>25°C):** plain water alone is insufficient — isotonic drinks containing `400–800 mg` of sodium per liter and `30–60 g` of easily digestible carbohydrates per hour are recommended to prevent exercise-associated hyponatremia and performance decline."
   },
   {
-    "chunk_id": "wytyczne_bialko_i_makroskladniki.md#chunk-4",
-    "source": "wytyczne_bialko_i_makroskladniki.md",
-    "section": "2. Rozkład białka i próg leucynowy",
+    "chunk_id": "hydration_and_electrolytes.md#chunk-4",
+    "source": "hydration_and_electrolytes.md",
+    "section": "2. Peri-Workout Hydration and Electrolytes",
     "chunk_index": 4,
-    "text": "[Wytyczne żywieniowe: Białko i Makroskładniki (MacroTrack Knowledge Base) | 2. Rozkład białka i próg leucynowy]\n- Próg leucynowy wynosi ok. `2.5–3.0 g` leucyny na posiłek (typowo osiągane przez ok. 130–150 g piersi z kurczaka lub 30 g koncentratu serwatkowego WPC).\n- Zalecany rozkład to `3–5` równych porcji białkowych rozłożonych co `3–4` godziny w ciągu dnia."
+    "text": "[Hydration and Electrolyte Balance (MacroTrack Knowledge Base) | 2. Peri-Workout Hydration and Electrolytes]\n- **Post-workout:** replace `125–150%` of the body weight lost during exercise (e.g., if post-run weight loss is `1 kg`, gradually drink `1.25–1.5 liters` of fluids over the next `2–4` hours)."
   },
   {
-    "chunk_id": "wytyczne_bialko_i_makroskladniki.md#chunk-5",
-    "source": "wytyczne_bialko_i_makroskladniki.md",
-    "section": "2. Rozkład białka i próg leucynowy",
+    "chunk_id": "hydration_and_electrolytes.md#chunk-5",
+    "source": "hydration_and_electrolytes.md",
+    "section": "3. Effects of Dehydration",
     "chunk_index": 5,
-    "text": "[Wytyczne żywieniowe: Białko i Makroskładniki (MacroTrack Knowledge Base) | 2. Rozkład białka i próg leucynowy]\n- Okno anaboliczne po treningu trwa faktycznie `4–6` godzin od ostatniego posiłku przedtreningowego, więc spożycie białka nie musi następować w ciągu 30 minut od zakończenia ćwiczeń, o ile przed treningiem zjedzono pełnowartościowy posiłek."
+    "text": "[Hydration and Electrolyte Balance (MacroTrack Knowledge Base) | 3. Effects of Dehydration]\n- Fluid loss of just `2%` of body weight reduces aerobic endurance and cognitive concentration by up to `10–20%`.\n- Pale straw-colored urine indicates adequate hydration; dark urine signals the need for increased fluid intake with electrolytes (sodium, potassium, magnesium)."
   },
   {
-    "chunk_id": "wytyczne_bialko_i_makroskladniki.md#chunk-6",
-    "source": "wytyczne_bialko_i_makroskladniki.md",
-    "section": "3. Tłuszcze i węglowodany – bezpieczne minima",
+    "chunk_id": "macrotrack_logging_procedures.md#chunk-0",
+    "source": "macrotrack_logging_procedures.md",
+    "section": "1. Weighing Food: Raw vs. Cooked Weight",
+    "chunk_index": 0,
+    "text": "[MacroTrack Meal Logging Procedures and Security Policy | 1. Weighing Food: Raw vs. Cooked Weight]\n- Dry grains and staples such as basmati rice, groats, pasta, and rolled oats must be logged in MacroTrack **before cooking (dry weight)**, because cooking absorbs water (`2.5–3x` weight gain) without changing total calories."
+  },
+  {
+    "chunk_id": "macrotrack_logging_procedures.md#chunk-1",
+    "source": "macrotrack_logging_procedures.md",
+    "section": "1. Weighing Food: Raw vs. Cooked Weight",
+    "chunk_index": 1,
+    "text": "[MacroTrack Meal Logging Procedures and Security Policy | 1. Weighing Food: Raw vs. Cooked Weight]\n- For example, `100 g` of dry basmati rice provides `350 kcal` and `77 g` of carbohydrates (`nutrition_db.json`). After boiling it weighs ~`280–300 g`, yet still contains `350 kcal`."
+  },
+  {
+    "chunk_id": "macrotrack_logging_procedures.md#chunk-2",
+    "source": "macrotrack_logging_procedures.md",
+    "section": "1. Weighing Food: Raw vs. Cooked Weight",
+    "chunk_index": 2,
+    "text": "[MacroTrack Meal Logging Procedures and Security Policy | 1. Weighing Food: Raw vs. Cooked Weight]\n- Meat (e.g., chicken breast) in `nutrition_db.json` is likewise specified for **raw weight** (`165 kcal / 100 g`, `31 g` protein). Cooking removes ~`20–25%` water weight."
+  },
+  {
+    "chunk_id": "macrotrack_logging_procedures.md#chunk-3",
+    "source": "macrotrack_logging_procedures.md",
+    "section": "2. Handling Unknown Foods (Cache Miss Procedure)",
+    "chunk_index": 3,
+    "text": "[MacroTrack Meal Logging Procedures and Security Policy | 2. Handling Unknown Foods (Cache Miss Procedure)]\n1. First, the agent queries local `data/nutrition_db.json` using `lookup_local_food`.\n2. If the ingredient is missing, the agent calls `query_open_food_facts` to fetch real manufacturer nutrition values."
+  },
+  {
+    "chunk_id": "macrotrack_logging_procedures.md#chunk-4",
+    "source": "macrotrack_logging_procedures.md",
+    "section": "2. Handling Unknown Foods (Cache Miss Procedure)",
+    "chunk_index": 4,
+    "text": "[MacroTrack Meal Logging Procedures and Security Policy | 2. Handling Unknown Foods (Cache Miss Procedure)]\n3. Once valid macros are obtained, `cache_food_item` persists the product locally for faster reuse and fewer external HTTP requests."
+  },
+  {
+    "chunk_id": "macrotrack_logging_procedures.md#chunk-5",
+    "source": "macrotrack_logging_procedures.md",
+    "section": "3. Security Policy and Destructive Operations",
+    "chunk_index": 5,
+    "text": "[MacroTrack Meal Logging Procedures and Security Policy | 3. Security Policy and Destructive Operations]\n- All deletion and reset operations (`delete_meal_entry`, `clear_daily_log`, and MCP `delete_meal`) are classified as **SENSITIVE**.\n- Final execution authority belongs **exclusively to deterministic Python policy code** (`policy.py`), which enforces explicit human confirmation (`[y/n]`)."
+  },
+  {
+    "chunk_id": "macrotrack_logging_procedures.md#chunk-6",
+    "source": "macrotrack_logging_procedures.md",
+    "section": "3. Security Policy and Destructive Operations",
     "chunk_index": 6,
-    "text": "[Wytyczne żywieniowe: Białko i Makroskładniki (MacroTrack Knowledge Base) | 3. Tłuszcze i węglowodany – bezpieczne minima]\n- **Tłuszcze:** nie należy schodzić poniżej `0.6–0.7 g/kg` masy ciała (lub min. `20%` dziennej podaży energii), ponieważ niższa podaż przez dłuższy czas zaburza gospodarkę hormonalną (m.in. syntezę testosteronu i wchłanianie witamin A, D, E, K). Standardowo stanowią `20–35%` kalorii."
+    "text": "[MacroTrack Meal Logging Procedures and Security Policy | 3. Security Policy and Destructive Operations]\n- The language model cannot bypass the confirmation gate or fabricate approval. If the user denies confirmation (`confirmation_denied`), the log must remain untouched."
   },
   {
-    "chunk_id": "wytyczne_bialko_i_makroskladniki.md#chunk-7",
-    "source": "wytyczne_bialko_i_makroskladniki.md",
-    "section": "3. Tłuszcze i węglowodany – bezpieczne minima",
+    "chunk_id": "macrotrack_logging_procedures.md#chunk-7",
+    "source": "macrotrack_logging_procedures.md",
+    "section": "3. Security Policy and Destructive Operations",
     "chunk_index": 7,
-    "text": "[Wytyczne żywieniowe: Białko i Makroskładniki (MacroTrack Knowledge Base) | 3. Tłuszcze i węglowodany – bezpieczne minima]\n- **Węglowodany:** główne paliwo przy wysiłkach o wysokiej intensywności. Przy umiarkowanym treningu (ok. 1h dziennie) zaleca się `3–5 g/kg` masy ciała."
+    "text": "[MacroTrack Meal Logging Procedures and Security Policy | 3. Security Policy and Destructive Operations]\n- Every meal logged via `log_meal_entry` receives a unique `meal_id` (e.g., `meal_001`), enabling reversible single-entry rollback without losing the rest of the day's log."
   },
   {
-    "chunk_id": "wytyczne_bialko_i_makroskladniki.md#chunk-8",
-    "source": "wytyczne_bialko_i_makroskladniki.md",
-    "section": "3. Tłuszcze i węglowodany – bezpieczne minima",
+    "chunk_id": "protein_and_macros.md#chunk-0",
+    "source": "protein_and_macros.md",
+    "section": "1. Daily Protein Requirements for Active Individuals",
+    "chunk_index": 0,
+    "text": "[Nutrition Guidelines: Protein and Macronutrients (MacroTrack Knowledge Base) | 1. Daily Protein Requirements for Active Individuals]\n- **Sedentary baseline (general health):** recommended intake is `0.8–1.0 g/kg` of body weight per day."
+  },
+  {
+    "chunk_id": "protein_and_macros.md#chunk-1",
+    "source": "protein_and_macros.md",
+    "section": "1. Daily Protein Requirements for Active Individuals",
+    "chunk_index": 1,
+    "text": "[Nutrition Guidelines: Protein and Macronutrients (MacroTrack Knowledge Base) | 1. Daily Protein Requirements for Active Individuals]\n- **Endurance training (running, cycling, swimming):** recommended range is `1.2–1.6 g/kg` of body weight per day to repair exercise-induced muscle micro-damage and support glycogen replenishment alongside carbohydrates."
+  },
+  {
+    "chunk_id": "protein_and_macros.md#chunk-2",
+    "source": "protein_and_macros.md",
+    "section": "1. Daily Protein Requirements for Active Individuals",
+    "chunk_index": 2,
+    "text": "[Nutrition Guidelines: Protein and Macronutrients (MacroTrack Knowledge Base) | 1. Daily Protein Requirements for Active Individuals]\n- **Strength training and hypertrophy (muscle gain):** optimal range is `1.6–2.2 g/kg` of body weight per day. Exceeding `2.2 g/kg` in healthy individuals provides no additional strength or lean mass gain, except during an aggressive caloric deficit (`2.2–2.4 g/kg` to protect lean body mass)."
+  },
+  {
+    "chunk_id": "protein_and_macros.md#chunk-3",
+    "source": "protein_and_macros.md",
+    "section": "2. Protein Distribution and the Leucine Threshold",
+    "chunk_index": 3,
+    "text": "[Nutrition Guidelines: Protein and Macronutrients (MacroTrack Knowledge Base) | 2. Protein Distribution and the Leucine Threshold]\n- To maximize muscle protein synthesis (MPS), a single meal should provide `20–40 g` of complete high-quality protein (approx. `0.25–0.40 g/kg` body weight)."
+  },
+  {
+    "chunk_id": "protein_and_macros.md#chunk-4",
+    "source": "protein_and_macros.md",
+    "section": "2. Protein Distribution and the Leucine Threshold",
+    "chunk_index": 4,
+    "text": "[Nutrition Guidelines: Protein and Macronutrients (MacroTrack Knowledge Base) | 2. Protein Distribution and the Leucine Threshold]\n- The leucine threshold is approx. `2.5–3.0 g` of leucine per meal (typically met by ~130–150 g of chicken breast or 30 g of whey protein concentrate WPC).\n- The recommended schedule is `3–5` evenly spaced protein feedings every `3–4` hours across the day."
+  },
+  {
+    "chunk_id": "protein_and_macros.md#chunk-5",
+    "source": "protein_and_macros.md",
+    "section": "2. Protein Distribution and the Leucine Threshold",
+    "chunk_index": 5,
+    "text": "[Nutrition Guidelines: Protein and Macronutrients (MacroTrack Knowledge Base) | 2. Protein Distribution and the Leucine Threshold]\n- The post-workout anabolic window practically spans `4–6` hours from the pre-workout meal, so protein intake does not need to occur within 30 minutes after training as long as a complete meal was eaten beforehand."
+  },
+  {
+    "chunk_id": "protein_and_macros.md#chunk-6",
+    "source": "protein_and_macros.md",
+    "section": "3. Fats and Carbohydrates — Safe Minimums",
+    "chunk_index": 6,
+    "text": "[Nutrition Guidelines: Protein and Macronutrients (MacroTrack Knowledge Base) | 3. Fats and Carbohydrates — Safe Minimums]\n- **Dietary fats:** do not drop below `0.6–0.7 g/kg` of body weight (or at least `20%` of total daily calories), as prolonged low-fat intake disrupts endocrine balance (including testosterone synthesis and absorption of fat-soluble vitamins A, D, E, and K). Standard intake is `20–35%` of total energy."
+  },
+  {
+    "chunk_id": "protein_and_macros.md#chunk-7",
+    "source": "protein_and_macros.md",
+    "section": "3. Fats and Carbohydrates — Safe Minimums",
+    "chunk_index": 7,
+    "text": "[Nutrition Guidelines: Protein and Macronutrients (MacroTrack Knowledge Base) | 3. Fats and Carbohydrates — Safe Minimums]\n- **Carbohydrates:** primary fuel for high-intensity training. For moderate daily exercise (~1 hour/day), `3–5 g/kg` of body weight is recommended."
+  },
+  {
+    "chunk_id": "protein_and_macros.md#chunk-8",
+    "source": "protein_and_macros.md",
+    "section": "3. Fats and Carbohydrates — Safe Minimums",
     "chunk_index": 8,
-    "text": "[Wytyczne żywieniowe: Białko i Makroskładniki (MacroTrack Knowledge Base) | 3. Tłuszcze i węglowodany – bezpieczne minima]\n- **Błonnik pokarmowy:** rekomendowane spożycie to `25–38 g` dziennie (ok. `14 g` na każde `1000 kcal`), najlepiej z pełnoziarnistych zbóż, warzyw i owoców."
+    "text": "[Nutrition Guidelines: Protein and Macronutrients (MacroTrack Knowledge Base) | 3. Fats and Carbohydrates — Safe Minimums]\n- **Dietary fiber:** recommended intake is `25–38 g` per day (approx. `14 g` per `1000 kcal`), sourced primarily from whole grains, vegetables, and fruit."
+  },
+  {
+    "chunk_id": "sports_supplementation.md#chunk-0",
+    "source": "sports_supplementation.md",
+    "section": "1. Group A Supplements (Strong Scientific Evidence — AIS / ISSN)",
+    "chunk_index": 0,
+    "text": "[Evidence-Based Sports Supplementation (MacroTrack Knowledge Base) | 1. Group A Supplements (Strong Scientific Evidence — AIS / ISSN)]\nThe following recommendations apply strictly to healthy adults without medical contraindications:"
+  },
+  {
+    "chunk_id": "sports_supplementation.md#chunk-1",
+    "source": "sports_supplementation.md",
+    "section": "Creatine Monohydrate",
+    "chunk_index": 1,
+    "text": "[Evidence-Based Sports Supplementation (MacroTrack Knowledge Base) | Creatine Monohydrate]\n- **Maintenance dosing (recommended):** `3–5 g` daily (or approx. `0.03–0.05 g/kg` body weight), taken every day regardless of workout timing or rest days."
+  },
+  {
+    "chunk_id": "sports_supplementation.md#chunk-2",
+    "source": "sports_supplementation.md",
+    "section": "Creatine Monohydrate",
+    "chunk_index": 2,
+    "text": "[Evidence-Based Sports Supplementation (MacroTrack Knowledge Base) | Creatine Monohydrate]\n- **Loading phase (optional):** `20 g` daily split into four `5 g` doses for `5–7` days; however, loading is not necessary — steady daily dosing saturates muscle stores in `3–4` weeks without gastrointestinal discomfort."
+  },
+  {
+    "chunk_id": "sports_supplementation.md#chunk-3",
+    "source": "sports_supplementation.md",
+    "section": "Creatine Monohydrate",
+    "chunk_index": 3,
+    "text": "[Evidence-Based Sports Supplementation (MacroTrack Knowledge Base) | Creatine Monohydrate]\n- **Safety:** the most extensively studied ergogenic aid; may cause a physiological `0.5–1.5 kg` body weight increase due to intracellular water retention in skeletal muscle."
+  },
+  {
+    "chunk_id": "sports_supplementation.md#chunk-4",
+    "source": "sports_supplementation.md",
+    "section": "Caffeine",
+    "chunk_index": 4,
+    "text": "[Evidence-Based Sports Supplementation (MacroTrack Knowledge Base) | Caffeine]\n- **Dosing:** `3–6 mg/kg` of body weight ingested `45–60` minutes pre-exercise improves endurance, focus, and peak power output.\n- **Timing restriction:** avoid caffeine within `8` hours of bedtime to prevent impaired deep sleep and recovery."
+  },
+  {
+    "chunk_id": "sports_supplementation.md#chunk-5",
+    "source": "sports_supplementation.md",
+    "section": "Beta-Alanine",
+    "chunk_index": 5,
+    "text": "[Evidence-Based Sports Supplementation (MacroTrack Knowledge Base) | Beta-Alanine]\n- **Dosing:** `3.2–6.4 g` daily split into smaller doses (`0.8–1.6 g`) to minimize paresthesia (harmless skin tingling). Works cumulatively via elevated muscle carnosine for high-intensity efforts lasting `1–4` minutes."
+  },
+  {
+    "chunk_id": "sports_supplementation.md#chunk-6",
+    "source": "sports_supplementation.md",
+    "section": "Vitamin D3",
+    "chunk_index": 6,
+    "text": "[Evidence-Based Sports Supplementation (MacroTrack Knowledge Base) | Vitamin D3]\n- At northern/Central European latitudes during autumn and winter (October–April), supplementation of `1000–2000 IU` daily (or higher only after serum `25(OH)D` blood testing) taken with a fat-containing meal is recommended."
+  },
+  {
+    "chunk_id": "sports_supplementation.md#chunk-7",
+    "source": "sports_supplementation.md",
+    "section": "2. MacroTrack Scope Exclusions",
+    "chunk_index": 7,
+    "text": "[Evidence-Based Sports Supplementation (MacroTrack Knowledge Base) | 2. MacroTrack Scope Exclusions]\n- The MacroTrack knowledge base **does not cover** prescription medication dosing, anabolic steroids, WADA-prohibited substances, clinical supplementation protocols for kidney disease or type 1 diabetes, or retail pharmacy brand pricing. In such cases, the agent must abstain and name the missing evidence or refer to a physician."
   }
 ]

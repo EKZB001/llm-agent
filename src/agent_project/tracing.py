@@ -12,7 +12,7 @@ TRACE_FILE = TRACES_DIR / "trace.jsonl"
 
 INPUT_COST_PER_M = 0.75
 OUTPUT_COST_PER_M = 3.75
-# dostosowane do cennika gemini 3.6 flash
+# Adjusted to Gemini 3.6 Flash pricing
 
 CURRENT_SESSION_FILE: Path | None = None
 

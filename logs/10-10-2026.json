@@ -2,12 +2,12 @@
   "date": "10-10-2026",
   "meals": [
     {
-      "meal_name": "Obiad / Fast Food",
+      "meal_name": "Lunch / Fast Food",
       "items": [
         {
           "name": "Big Mac (McDonald's)",
           "amount": 1,
-          "unit": "sztuka (215g)",
+          "unit": "piece (215g)",
           "calories": 509.0,
           "protein": 27.0,
           "fats": 26.0,
@@ -18,10 +18,10 @@
       ]
     },
     {
-      "meal_name": "Przekąska",
+      "meal_name": "Snack",
       "items": [
         {
-          "name": "Ciastka Bonitki z kawałkami czekolady (Biedronka)",
+          "name": "Chocolate Chip Cookies (Bonitki)",
           "amount": 60,
           "unit": "g",
           "calories": 306.0,
@@ -32,7 +32,7 @@
           "salt": 0.42
         },
         {
-          "name": "Lay's Paprykowe",
+          "name": "Lay's Paprika Crisps",
           "amount": 40,
           "unit": "g",
           "calories": 212.0,

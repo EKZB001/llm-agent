@@ -5,7 +5,7 @@
       "fats": 7.65,
       "sugars": 0.1,
       "carbs": 38.5,
-      "name": "Pierś z kurczaka z ryżem basmati",
+      "name": "Chicken breast with basmati rice",
       "items": [
         {
           "fats": 7.2,
@@ -14,14 +14,14 @@
           "amount_g": 200,
           "carbs": 0,
           "salt": 0.3,
-          "name": "pierś z kurczaka",
+          "name": "chicken breast",
           "sugars": 0
         },
         {
           "protein": 4.25,
           "amount_g": 50,
           "fats": 0.45,
-          "name": "ryż basmati",
+          "name": "basmati rice",
           "carbs": 38.5,
           "salt": 0.005,
           "calories": 175,
@@ -35,7 +35,7 @@
     {
       "fats": 40.25,
       "meals": [],
-      "name": "Lody Nutella w kubku",
+      "name": "Nutella ice cream cup",
       "calories": 717.6,
       "carbs": 76.36,
       "protein": 11.04,
@@ -50,7 +50,7 @@
           "fats": 40.25,
           "amount_g": 230,
           "salt": 0.506,
-          "name": "lody nutella"
+          "name": "nutella ice cream"
         }
       ]
     },
@@ -67,14 +67,14 @@
           "fats": 0,
           "calories": 99,
           "salt": 0.165,
-          "name": "skyr naturalny",
+          "name": "natural skyr",
           "protein": 18,
           "amount_g": 150
         }
       ],
       "protein": 18,
       "fats": 0,
-      "name": "Skyr naturalny"
+      "name": "Natural skyr"
     }
   ],
   "daily_totals": {

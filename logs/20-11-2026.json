@@ -11,7 +11,7 @@
   "meals": [
     {
       "meal_id": "meal_1795214864_01",
-      "name": "Pierś z kurczaka",
+      "name": "Chicken breast",
       "calories": 330.0,
       "protein": 62.0,
       "fats": 7.2,
@@ -20,7 +20,7 @@
       "salt": 0.3,
       "items": [
         {
-          "name": "pierś z kurczaka",
+          "name": "chicken breast",
           "amount_g": 200.0,
           "calories": 330.0,
           "protein": 62.0,

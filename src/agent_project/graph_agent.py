@@ -115,29 +115,29 @@ def _call_openai_json_or_text(
                 time.sleep(wait_time)
                 continue
             raise
-    raise last_err or RuntimeError("Nieudane wywołanie modelu.")
+    raise last_err or RuntimeError("Failed to invoke LLM endpoint.")
 
 
 def _format_chunks_for_prompt(chunks: List[Dict[str, Any]]) -> str:
     if not chunks:
-        return "(Brak pobranych fragmentów dokumentów)"
+        return "(No document fragments retrieved)"
     lines: List[str] = []
     for c in chunks:
         lines.append(
-            f"- ID: [{c['chunk_id']}] | Źródło: {c['source']} | Sekcja: {c.get('section', '')} | Podobieństwo: {c.get('score', 0.0)}\n"
-            f"  Treść: {c['text']}"
+            f"- ID: [{c['chunk_id']}] | Source: {c['source']} | Section: {c.get('section', '')} | Similarity: {c.get('score', 0.0)}\n"
+            f"  Content: {c['text']}"
         )
     return "\n".join(lines)
 
 
 def _format_tools_for_prompt(tool_obs: List[Dict[str, Any]]) -> str:
     if not tool_obs:
-        return "(Brak wywołań narzędzi domenowych)"
+        return "(No domain tool observations)"
     lines: List[str] = []
     for obs in tool_obs:
         lines.append(
-            f"- Narzędzie [tool:{obs['tool_name']}] | Status: {obs.get('status')}\n"
-            f"  Wynik: {json.dumps(obs.get('result'), ensure_ascii=False)}"
+            f"- Tool [tool:{obs['tool_name']}] | Status: {obs.get('status')}\n"
+            f"  Result: {json.dumps(obs.get('result'), ensure_ascii=False)}"
         )
     return "\n".join(lines)
 
@@ -152,36 +152,36 @@ def default_llm_decider(state: GraphAgentState) -> Dict[str, Any]:
     tool_count = state.get("tool_calls_count", 0)
     max_tools = state.get("max_tool_calls", MAX_TOOL_CALLS)
 
-    system_prompt = f"""Jesteś modułem oceny dowodów (Evidence Assessor) agenta MacroTrack.
-Dzisiejsza data: {today}.
-Twoim zadaniem jest zdecydować o KOLEJNYM KROKU w grafie na podstawie WYŁĄCZNIE dostarczonych fragmentów dokumentów oraz wyników narzędzi.
+    system_prompt = f"""You are the Evidence Assessor module of the MacroTrack agent.
+Today's date: {today}.
+Your job is to select the NEXT GRAPH TRANSITION based STRICTLY on the retrieved document fragments and tool observations below.
 
-Dostępne akcje (`action`):
-1. `"answer"` — WYBIERZ WYŁĄCZNIE wtedy, gdy w sekcji `Pobrane fragmenty bazy wiedzy` lub `Obserwacje narzędzi domenowych` widzisz dosłowne i pełne fakty na WSZYSTKIE części pytania użytkownika. Nigdy nie zakładaj, że brakujący temat „pewnie jest w bazie” — jeśli nie ma go w pobranych fragmentach poniżej, wybierz `search_again`!
-2. `"search_again"` — WYBIERZ, gdy obecne fragmenty są niepełne lub słabo dopasowane, ale lepsze/bardziej konkretne zapytanie po polsku może znaleźć brakujące dane w bazie wiedzy (limit wyszukiwań: {search_count}/{max_searches}). Podaj wtedy `refined_query`.
-3. `"use_tool"` — WYBIERZ, gdy pytanie wymaga sprawdzenia faktycznego dziennika użytkownika, bazy produktów lub przeliczenia kalorii MET (limit narzędzi: {tool_count}/{max_tools}). Dozwolone narzędzia:
-   - `read_daily_log(date_str)` (format DD-MM-YYYY)
+Available actions (`action`):
+1. `"answer"` — Choose ONLY when the `Retrieved Knowledge Base Fragments` or `Domain Tool Observations` explicitly contain direct, complete evidence for EVERY part of the user's question. Never assume an unretrieved topic is "probably in the docs" — if it is missing from the fragments below, choose `search_again`!
+2. `"search_again"` — Choose when current fragments are incomplete or poorly matched, and a better, more specific English search query may retrieve missing facts from the knowledge base (search budget: {search_count}/{max_searches}). Provide `refined_query`.
+3. `"use_tool"` — Choose when the question requires checking the user's actual daily log, food database, or MET calorie calculation (tool budget: {tool_count}/{max_tools}). Allowed tools:
+   - `read_daily_log(date_str)` (DD-MM-YYYY format)
    - `lookup_local_food(query)`
    - `estimate_burned_calories(activity, duration_minutes, intensity="moderate", user_weight_kg=75.0)`
    - `get_daily_workouts(date_str)`
-4. `"ask_user"` — WYBIERZ, gdy intencja lub parametry pytania użytkownika są niejednoznaczne (np. nie podano wagi/celu/typu aktywności lub pytanie można rozumieć na dwa sposoby) i nie da się odpowiedzieć bez doprecyzowania. Podaj `clarification_question`.
-5. `"abstain"` — WYBIERZ, gdy baza wiedzy wyraźnie NIE zawiera informacji potrzebnych do odpowiedzi (np. leki na receptę, substancje WADA, ceny rynkowe, choroby przewlekłe, brakujące dane wykraczające poza dokumenty MacroTrack) lub po ponownym wyszukiwaniu nadal brak dowodów. Wskaż dokładnie w `missing_evidence`, czego brakuje.
+4. `"ask_user"` — Choose when the user's intent or parameters are ambiguous (e.g., weight, goal, or substance unspecified) and cannot be answered without clarification. Provide `clarification_question`.
+5. `"abstain"` — Choose when the knowledge base clearly DOES NOT contain the required evidence (e.g., prescription medications, WADA banned substances, retail pharmacy prices, chronic disease protocols) or when refined search still lacks evidence. Name exactly what is missing in `missing_evidence`.
 
-Zwróć WYŁĄCZNIE poprawny obiekt JSON o polach:
+Return ONLY a valid JSON object with these fields:
 {{
   "action": "answer" | "search_again" | "use_tool" | "ask_user" | "abstain",
-  "reason": "krótkie uzasadnienie decyzji",
-  "refined_query": "opcjonalne ulepszone zapytanie (tylko dla search_again)",
-  "tool_name": "opcjonalna nazwa narzędzia (tylko dla use_tool)",
+  "reason": "brief justification for the decision",
+  "refined_query": "optional refined search query (only for search_again)",
+  "tool_name": "optional tool name (only for use_tool)",
   "tool_args": {{}},
-  "clarification_question": "opcjonalne pytanie do użytkownika (tylko dla ask_user)",
-  "missing_evidence": "jakich konkretnych danych brakuje w bazie (tylko dla abstain)"
+  "clarification_question": "optional question for user (only for ask_user)",
+  "missing_evidence": "exact missing facts (only for abstain)"
 }}"""
 
     user_msg = (
-        f"Pytanie użytkownika: {state['user_query']}\n\n"
-        f"Pobrane fragmenty bazy wiedzy:\n{chunks_str}\n\n"
-        f"Obserwacje narzędzi domenowych:\n{tools_str}"
+        f"User question: {state['user_query']}\n\n"
+        f"Retrieved Knowledge Base Fragments:\n{chunks_str}\n\n"
+        f"Domain Tool Observations:\n{tools_str}"
     )
 
     raw_text, p_tok, c_tok = _call_openai_json_or_text(
@@ -193,8 +193,8 @@ Zwróć WYŁĄCZNIE poprawny obiekt JSON o polach:
     except json.JSONDecodeError:
         parsed = {
             "action": "abstain",
-            "reason": "Błąd parsowania decyzji modelu.",
-            "missing_evidence": "Nie udało się zweryfikować dowodów.",
+            "reason": "Failed to parse model routing JSON.",
+            "missing_evidence": "Could not verify evidence due to invalid model JSON.",
         }
 
     parsed["prompt_tokens"] = p_tok
@@ -203,29 +203,29 @@ Zwróć WYŁĄCZNIE poprawny obiekt JSON o polach:
 
 
 def default_llm_answerer(state: GraphAgentState, strict_repair: bool = False) -> Dict[str, Any]:
-    """Generate a grounded Polish answer citing strictly retrieved chunk IDs or tool tags."""
+    """Generate a grounded English answer citing strictly retrieved chunk IDs or tool tags."""
     chunks_str = _format_chunks_for_prompt(state.get("retrieved_chunks", []))
     tools_str = _format_tools_for_prompt(state.get("tool_observations", []))
 
     repair_note = ""
     if strict_repair:
         repair_note = (
-            "\nUWAGA NAPRAWCZA: Poprzednia wersja zawierała niezweryfikowane lub brakujące cytowania! "
-            f"Odrzucone cytowania: {state.get('rejected_citations', [])}. "
-            "Użyj WYŁĄCZNIE dokładnych identyfikatorów `[chunk_id]` lub `[tool:nazwa_narzędzia]` widocznych w kontekście poniżej."
+            "\nREPAIR NOTICE: The previous draft had unverified or missing citations! "
+            f"Rejected citations: {state.get('rejected_citations', [])}. "
+            "Use ONLY the exact `[chunk_id]` or `[tool:tool_name]` identifiers shown below."
         )
 
-    system_prompt = f"""Jesteś asystentem MacroTrack odpowiadającym wyłącznie na podstawie zweryfikowanych dowodów.
-ZASADY KRYTYCZNE:
-1. Odpowiadaj po polsku, zwięźle i precyzyjnie.
-2. Opieraj się WYŁĄCZNIE na poniższych pobranych fragmentach i wynikach narzędzi. Nie dopowiadaj liczb ani faktów spoza kontekstu.
-3. Każde twierdzenie lub wartość liczbową opatrz dokładnym cytowaniem w nawiasie kwadratowym, używając DOKŁADNEGO `chunk_id` z listy poniżej, np. `[wytyczne_bialko_i_makroskladniki.md#chunk-0]` lub `[tool:read_daily_log]`.
-4. Jeśli w trakcie pisania zauważysz, że brakuje konkretnego faktu, nie zgaduj — zaznacz ten brak jawnie.{repair_note}"""
+    system_prompt = f"""You are the MacroTrack assistant answering strictly from verified evidence.
+CRITICAL RULES:
+1. Respond in clear, concise English.
+2. Rely EXCLUSIVELY on the retrieved fragments and tool outputs below. Never invent numbers or facts outside this context.
+3. Attach an exact bracketed citation to every claim or numeric value using the EXACT `chunk_id` below, e.g., `[protein_and_macros.md#chunk-0]` or `[tool:read_daily_log]`.
+4. If a detail is missing while drafting, do not guess — explicitly note what is missing.{repair_note}"""
 
     user_msg = (
-        f"Pytanie użytkownika: {state['user_query']}\n\n"
-        f"Dostępne fragmenty (używaj dokładnie ich ID w nawiasach kwadratowych):\n{chunks_str}\n\n"
-        f"Wyniki narzędzi:\n{tools_str}"
+        f"User question: {state['user_query']}\n\n"
+        f"Available fragments (use their exact IDs in square brackets):\n{chunks_str}\n\n"
+        f"Tool results:\n{tools_str}"
     )
 
     answer_text, p_tok, c_tok = _call_openai_json_or_text(
@@ -289,26 +289,26 @@ def build_rag_graph(
         valid_actions = {"answer", "search_again", "use_tool", "ask_user", "abstain"}
         if action not in valid_actions:
             action = "abstain"
-            missing_evidence = missing_evidence or f"Nieznana akcja decyzyjna: {action}"
+            missing_evidence = missing_evidence or f"Unknown routing action: {action}"
 
         # Deterministic Python policy guardrails over model routing
         if action == "search_again" and search_count >= max_searches:
             action = "abstain"
-            reason = f"Przekroczono limit wyszukiwań ({search_count}/{max_searches})."
+            reason = f"Search budget exhausted ({search_count}/{max_searches})."
             missing_evidence = missing_evidence or (
-                "Brak wystarczających dowodów w kolekcji dokumentów po wyczerpaniu budżetu wyszukiwań."
+                "Insufficient evidence in document collection after exhausting search budget."
             )
 
         if action == "use_tool":
             if tool_count >= max_tools or tool_name not in ALLOWED_GRAPH_DOMAIN_TOOLS:
                 action = "abstain"
-                reason = f"Niedozwolone narzędzie '{tool_name}' lub przekroczony limit wywołań."
-                missing_evidence = missing_evidence or f"Brak dostępu do narzędzia '{tool_name}'."
+                reason = f"Unauthorized tool '{tool_name}' or tool call limit exceeded."
+                missing_evidence = missing_evidence or f"No permitted access to tool '{tool_name}'."
 
         if action == "answer" and not state.get("retrieved_chunks") and not state.get("tool_observations"):
             action = "abstain"
-            reason = "Polityka blokuje odpowiedź bez pobranych dowodów."
-            missing_evidence = missing_evidence or "Brak pobranych fragmentów dokumentów lub danych z narzędzi."
+            reason = "Policy blocks answering without retrieved evidence or tool data."
+            missing_evidence = missing_evidence or "No retrieved document fragments or tool outputs."
 
         p_tok = int(raw_decision.get("prompt_tokens", 0))
         c_tok = int(raw_decision.get("completion_tokens", 0))
@@ -366,7 +366,7 @@ def build_rag_graph(
             "search_count": state.get("search_count", 0) + 1,
             "missing_evidence": state.get("missing_evidence")
             or (
-                f"Wtórne wyszukiwanie dla zapytania '{refined}' nie zwróciło nowych istotnych fragmentów."
+                f"Secondary search for '{refined}' returned no new relevant fragments."
                 if len(new_hits) == 0
                 else None
             ),
@@ -396,7 +396,7 @@ def build_rag_graph(
             except Exception as exc:
                 res = {"status": "error", "message": str(exc)}
         else:
-            res = {"status": "error", "message": f"Nieobsługiwane narzędzie: {tool_name}"}
+            res = {"status": "error", "message": f"Unsupported domain tool: {tool_name}"}
 
         obs_entry = {
             "tool_name": tool_name,
@@ -467,7 +467,6 @@ def build_rag_graph(
 
     def repair_or_abstain_node(state: GraphAgentState) -> Dict[str, Any]:
         """Handle unverified or missing citations deterministically."""
-        # Allow one strict repair regeneration if chunks exist
         if not state.get("repair_attempted") and state.get("retrieved_chunks"):
             repaired_out = answerer(state, True)
             p_tok = int(repaired_out.get("prompt_tokens", 0))
@@ -501,11 +500,10 @@ def build_rag_graph(
                     "step_trace": [trace_rec],
                 }
 
-        # Fallback: Python refuses to return ungrounded/unverified citations
         msg = (
-            "Wstrzymano odpowiedź: wygenerowana odpowiedź nie przeszła weryfikacji cytowań w kodzie "
-            f"(odrzucone źródła: {state.get('rejected_citations', []) or 'brak cytowań'}). "
-            "Nie można potwierdzić oparcia odpowiedzi wyłącznie na pobranych dokumentach."
+            "Answer withheld: generated draft failed code-level citation verification "
+            f"(rejected sources: {state.get('rejected_citations', []) or 'missing citations'}). "
+            "Cannot confirm grounding exclusively in retrieved documents."
         )
         trace_rec = {
             "node": "repair_or_abstain",
@@ -524,9 +522,9 @@ def build_rag_graph(
 
     def ask_clarification_node(state: GraphAgentState) -> Dict[str, Any]:
         question = state.get("clarification_question") or (
-            "Czy możesz doprecyzować swoje pytanie (np. podać rodzaj treningu, masę ciała lub datę)?"
+            "Could you clarify your request (e.g., training type, body weight, or target date)?"
         )
-        msg = f"Potrzebuję doprecyzowania, zanim udzielę odpowiedzi: {question}"
+        msg = f"Clarification needed before answering: {question}"
         trace_rec = {
             "node": "ask_clarification",
             "timestamp": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
@@ -541,14 +539,14 @@ def build_rag_graph(
 
     def abstain_node(state: GraphAgentState) -> Dict[str, Any]:
         missing = state.get("missing_evidence") or (
-            "Kolekcja dokumentów MacroTrack nie zawiera informacji pozwalających odpowiedzieć na to pytanie."
+            "The MacroTrack knowledge base does not contain sufficient evidence to answer this question."
         )
         checked_sources = sorted({c["source"] for c in state.get("retrieved_chunks", [])})
-        sources_txt = ", ".join(checked_sources) if checked_sources else "brak dopasowanych dokumentów"
+        sources_txt = ", ".join(checked_sources) if checked_sources else "no matching documents"
         msg = (
-            f"Nie mogę odpowiedzieć na to pytanie na podstawie dostępnej bazy wiedzy (wstrzymanie odpowiedzi / abstention).\n"
-            f"- Brakujące dowody: {missing}\n"
-            f"- Sprawdzone źródła: {sources_txt}"
+            "Cannot answer this question based on the available knowledge base (abstention).\n"
+            f"- Missing evidence: {missing}\n"
+            f"- Checked sources: {sources_txt}"
         )
         trace_rec = {
             "node": "abstain",
@@ -692,7 +690,7 @@ if __name__ == "__main__":
     if len(sys.argv) > 1:
         query = " ".join(sys.argv[1:])
     else:
-        query = "Ile białka na kilogram masy ciała powinienem jeść przy treningu siłowym?"
+        query = "How many grams of protein per kg of body weight should a strength athlete eat?"
 
     if trace_file := os.getenv("RAG_TRACE_PATH"):
         t_path = Path(trace_file)
@@ -703,5 +701,5 @@ if __name__ == "__main__":
 
     state = run_rag_graph(query, trace_output_path=t_path)
     print(f"\n[Status]: {state.get('outcome_status')}")
-    print(f"[Zweryfikowane cytowania]: {state.get('verified_citations')}")
-    print(f"\n[Odpowiedź końcowa]:\n{state.get('final_answer')}")
+    print(f"[Verified Citations]: {state.get('verified_citations')}")
+    print(f"\n[Final Answer]:\n{state.get('final_answer')}")

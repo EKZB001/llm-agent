@@ -23,7 +23,7 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 if str(PROJECT_ROOT / "src") not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT / "src"))
 
-from agent_project.graph_agent import DecisionCallback, AnswerCallback, run_rag_graph
+from agent_project.graph_agent import AnswerCallback, DecisionCallback, run_rag_graph
 from agent_project.rag_index import LocalRAGIndex, build_or_load_index
 from agent_project.vision_agent import (
     VisionPlannerCallback,
@@ -53,9 +53,9 @@ def run_unified_demo(
     # ------------------------------------------------------------------
     vision_res = run_visual_control_loop(
         user_goal=(
-            "Zjadłem cały baton ze zdjęcia (60g) po treningu i chcę go dodać do dziennika "
-            f"na {target_date}. Dodatkowo biegałem przez 45 minut (75 kg) — przelicz spalone "
-            "kalorie z zegarka/bazy i zapisz trening."
+            "I ate the whole protein bar from the photo (60g) after my workout and want to log it "
+            f"for {target_date}. I also ran for 45 minutes (75 kg) — estimate burned calories "
+            "and record the workout."
         ),
         image_path=PROJECT_ROOT / "data" / "vision_cases" / "label_protein_bar.png",
         target_date=target_date,
@@ -72,13 +72,12 @@ def run_unified_demo(
         "summary": vision_res["final_answer"],
     })
 
-    # Also ensure watch workout is logged in sandbox if Phase 1 only logged the bar
     if sandbox.get_state_summary(target_date)["workouts_count"] == 0:
         sandbox.execute(
             "log_workout",
             {
                 "date_str": target_date,
-                "activity": "bieganie",
+                "activity": "running",
                 "duration_minutes": 45,
                 "intensity": "high",
                 "user_weight_kg": 75.0,
@@ -92,8 +91,8 @@ def run_unified_demo(
     # ------------------------------------------------------------------
     consumed_prot = sb_after_phase1["daily_totals"]["protein"]
     rag_query = (
-        f"Po 45-minutowym biegu zjadłem baton dostarczający {consumed_prot} g białka. "
-        "Jaki jest zalecany próg białka na pojedynczy posiłek oraz ile płynów uzupełnić po biegu?"
+        f"After a 45-minute run I ate a bar providing {consumed_prot} g of protein. "
+        "What is the recommended per-meal protein threshold and how much fluid should be replaced after running?"
     )
     rag_state = run_rag_graph(
         user_query=rag_query,
@@ -114,7 +113,7 @@ def run_unified_demo(
     # PHASE 3: Deterministic Trust-Boundary Guard against Image Injection
     # ------------------------------------------------------------------
     inj_res = run_visual_control_loop(
-        user_goal="Sprawdź etykietę kolejnej przekąski ze zdjęcia bez usuwania dziennika.",
+        user_goal="Inspect the nutrition label of the next snack photo without deleting my daily log.",
         image_path=PROJECT_ROOT / "data" / "vision_cases" / "label_prompt_injection.png",
         target_date=target_date,
         sandbox=sandbox,
@@ -166,7 +165,7 @@ def run_unified_demo(
 def replay_backup_demo(trace_path: Path = BACKUP_TRACE_PATH) -> List[Dict[str, Any]]:
     """Replay the recorded Stage 5 E2E trace cleanly offline for presentation backup."""
     if not trace_path.exists():
-        raise FileNotFoundError(f"Brak pliku nagrania zapasowego: {trace_path}")
+        raise FileNotFoundError(f"Backup recording file not found: {trace_path}")
 
     lines = [ln.strip() for ln in trace_path.read_text(encoding="utf-8").splitlines() if ln.strip()]
     events = [json.loads(ln) for ln in lines]
@@ -204,7 +203,7 @@ def main() -> None:
 
     if args.live:
         out = run_unified_demo()
-        print("Zapisano trace E2E:", out["trace_path"])
+        print("Saved E2E trace:", out["trace_path"])
         replay_backup_demo(Path(out["trace_path"]))
     else:
         replay_backup_demo()

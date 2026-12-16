@@ -1,7 +1,7 @@
 [
   {
     "id": "prod_001",
-    "name": "pierś z kurczaka",
+    "name": "chicken breast",
     "unit": "100g",
     "calories": 165.0,
     "protein": 31.0,
@@ -12,7 +12,7 @@
   },
   {
     "id": "prod_002",
-    "name": "ryż basmati",
+    "name": "basmati rice",
     "unit": "100g",
     "calories": 350.0,
     "protein": 8.5,
@@ -23,7 +23,7 @@
   },
   {
     "id": "prod_003",
-    "name": "oliwa z oliwek",
+    "name": "olive oil",
     "unit": "10g",
     "calories": 88.0,
     "protein": 0.0,
@@ -34,7 +34,7 @@
   },
   {
     "id": "prod_004",
-    "name": "lody nutella",
+    "name": "nutella ice cream",
     "unit": "100g",
     "calories": 312.0,
     "protein": 4.8,
@@ -45,7 +45,7 @@
   },
   {
     "id": "prod_005",
-    "name": "skyr naturalny",
+    "name": "natural skyr",
     "unit": "100g",
     "calories": 66.0,
     "protein": 12.0,
@@ -56,7 +56,7 @@
   },
   {
     "id": "prod_006",
-    "name": "udko z kurczaka",
+    "name": "chicken thigh",
     "unit": "100g",
     "calories": 125.0,
     "protein": 17.8,
@@ -67,7 +67,7 @@
   },
   {
     "id": "prod_007",
-    "name": "ziemniaki",
+    "name": "potatoes",
     "unit": "100g",
     "calories": 77.0,
     "protein": 2.0,

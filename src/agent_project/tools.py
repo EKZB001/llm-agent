@@ -10,7 +10,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 import time
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List
 import urllib.parse
 import urllib.request
 
@@ -20,7 +20,7 @@ LOGS_DIR = PROJECT_ROOT / "logs"
 
 
 # ============================================================================
-# 1. READ-ONLY TOOLS (Odczyt danych, brak efektów ubocznych)
+# 1. READ-ONLY TOOLS (No side effects)
 # ============================================================================
 
 def read_daily_log(date_str: str) -> Dict[str, Any]:
@@ -85,13 +85,13 @@ def query_open_food_facts(product_name: str) -> Dict[str, Any]:
         if not products:
             return {
                 "found": False,
-                "message": f"Nie znaleziono produktu '{product_name}' w bazie Open Food Facts.",
+                "message": f"Product '{product_name}' was not found in the Open Food Facts database.",
             }
 
         candidates: List[Dict[str, Any]] = []
         for p in products[:5]:
             nutriments = p.get("nutriments", {})
-            raw_name = p.get("product_name") or p.get("product_name_pl") or product_name
+            raw_name = p.get("product_name") or p.get("product_name_en") or product_name
             brand = p.get("brands", "").strip()
             display_name = f"{brand} - {raw_name}".strip(" -") if brand else raw_name
 
@@ -121,11 +121,11 @@ def query_open_food_facts(product_name: str) -> Dict[str, Any]:
             "candidates": candidates,
         }
     except Exception as exc:
-        return {"found": False, "error": f"Błąd zapytania HTTP: {str(exc)}"}
+        return {"found": False, "error": f"HTTP request error: {str(exc)}"}
 
 
 # ============================================================================
-# 2. REVERSIBLE WRITE TOOLS (Odwracalny zapis ze stanem sukcesu / błędu)
+# 2. REVERSIBLE WRITE TOOLS (State change with unique ID / rollback support)
 # ============================================================================
 
 def cache_food_item(item_data: Dict[str, Any]) -> Dict[str, Any]:
@@ -202,7 +202,7 @@ def log_meal_entry(
         meal_salt += salt
 
         sanitized_items.append({
-            "name": it.get("name", "Produkt"),
+            "name": it.get("name", "Product"),
             "amount_g": amt,
             "calories": round(cal, 1),
             "protein": round(prot, 2),
@@ -227,7 +227,6 @@ def log_meal_entry(
 
     meals.append(new_meal)
 
-    # Recalculate daily totals
     totals = {
         "calories": round(sum(m.get("calories", 0.0) for m in meals), 1),
         "protein": round(sum(m.get("protein", 0.0) for m in meals), 2),
@@ -260,7 +259,6 @@ def save_daily_log(date_str: str, updated_log: Dict[str, Any]) -> Dict[str, Any]
     LOGS_DIR.mkdir(parents=True, exist_ok=True)
     filepath = LOGS_DIR / f"{date_str}.json"
 
-    # Ensure all meals have meal_id for reversible operations
     meals = updated_log.get("meals", [])
     for idx, meal in enumerate(meals):
         if "meal_id" not in meal:
@@ -273,7 +271,7 @@ def save_daily_log(date_str: str, updated_log: Dict[str, Any]) -> Dict[str, Any]
 
 
 # ============================================================================
-# 3. SENSITIVE TOOLS (Operacje wrażliwe/destrukcyjne - wymagają zgody usera)
+# 3. SENSITIVE TOOLS (Destructive operations — require explicit confirmation)
 # ============================================================================
 
 def delete_meal_entry(date_str: str, meal_id: str) -> Dict[str, Any]:
@@ -286,7 +284,7 @@ def delete_meal_entry(date_str: str, meal_id: str) -> Dict[str, Any]:
     if not filepath.exists():
         return {
             "status": "error",
-            "message": f"Dziennik dla dnia {date_str} nie istnieje.",
+            "message": f"Daily log for {date_str} does not exist.",
         }
 
     with open(filepath, "r", encoding="utf-8") as f:
@@ -295,13 +293,12 @@ def delete_meal_entry(date_str: str, meal_id: str) -> Dict[str, Any]:
     meals = data.get("meals", [])
     matching_meal = next((m for m in meals if m.get("meal_id") == meal_id), None)
     if not matching_meal:
-        # Also allow matching by meal name case-insensitively
         matching_meal = next((m for m in meals if meal_id.lower() in m.get("name", "").lower()), None)
 
     if not matching_meal:
         return {
             "status": "not_found",
-            "message": f"Nie znaleziono posiłku o identyfikatorze '{meal_id}' w dniu {date_str}.",
+            "message": f"Meal '{meal_id}' was not found in daily log for {date_str}.",
         }
 
     meals.remove(matching_meal)
@@ -354,7 +351,7 @@ def clear_daily_log(date_str: str) -> Dict[str, Any]:
 
     return {
         "status": "success",
-        "message": f"Dziennik na dzień {date_str} został zresetowany do stanu początkowego.",
+        "message": f"Daily log for {date_str} has been cleared.",
     }
 
 
@@ -391,7 +388,7 @@ TOOL_DEFINITIONS = [
                 "properties": {
                     "query": {
                         "type": "string",
-                        "description": "Polish name of the product, e.g., 'kurczak', 'jajko', 'ryż'.",
+                        "description": "Food item name, e.g., 'chicken breast', 'basmati rice', 'skyr'.",
                     }
                 },
                 "required": ["query"],
@@ -459,7 +456,7 @@ TOOL_DEFINITIONS = [
                     },
                     "meal_name": {
                         "type": "string",
-                        "description": "Title of the meal, e.g. 'Obiad: Kurczak z ryżem'.",
+                        "description": "Title of the meal, e.g., 'Lunch: Chicken and Rice'.",
                     },
                     "items": {
                         "type": "array",
@@ -521,7 +518,7 @@ TOOL_DEFINITIONS = [
                     },
                     "meal_id": {
                         "type": "string",
-                        "description": "Unique identifier of the meal to delete (e.g. 'meal_1732145000_01') or exact meal name.",
+                        "description": "Unique identifier of the meal to delete (e.g., 'meal_1732145000_01') or exact meal name.",
                     },
                 },
                 "required": ["date_str", "meal_id"],
