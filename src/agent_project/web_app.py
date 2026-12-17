@@ -279,10 +279,95 @@ def _default_vision_runner(
         "prompt_tokens": res.get("total_prompt_tokens", 0),
         "completion_tokens": res.get("total_completion_tokens", 0),
         "cost_usd": res.get("total_cost_usd", 0.0),
-        "tool_executions": [],
+        "tool_executions": res.get("executed_actions", []),
         "blocked_actions": res.get("blocked_actions", []),
         "citations": [],
         "sandbox_state": res.get("sandbox_state"),
+    }
+
+
+def _build_confirmation_details(
+    *,
+    action: str,
+    args: Dict[str, Any],
+    desc: str,
+    resolved_mode: str,
+    vision_sandbox: VisualSandbox,
+) -> Dict[str, Any]:
+    """Enrich sensitive-action confirmation payloads with human-readable log details."""
+    date_str = str(args.get("date_str") or datetime.now().strftime("%d-%m-%Y"))
+    day_data = (
+        vision_sandbox.logs.get(date_str, {"meals": [], "daily_totals": {}})
+        if resolved_mode == "vision"
+        else read_daily_log(date_str)
+    )
+    meals = day_data.get("meals", [])
+
+    if action == "delete_meal_entry":
+        target_id = str(args.get("meal_id") or "")
+        match = next((m for m in meals if m.get("meal_id") == target_id), None)
+        if match:
+            items_summary = ", ".join(
+                f"{it.get('amount_g', '?')}g {it.get('name', 'item')} ({it.get('calories', 0)} kcal)"
+                for it in match.get("items", [])
+            )
+            mt = match.get("meal_totals") or {}
+            human_desc = (
+                f"Delete meal '{match.get('meal_name', target_id)}' from log date {date_str}?\n"
+                f"Items: {items_summary or 'none listed'} | Totals: {mt.get('calories', 0)} kcal, "
+                f"{mt.get('protein', 0)}g protein."
+            )
+            preview: Dict[str, Any] = {
+                "date": date_str,
+                "meal_id": target_id,
+                "meal_name": match.get("meal_name"),
+                "items": items_summary,
+                "meal_totals": mt,
+                "exists_in_log": True,
+            }
+        else:
+            human_desc = (
+                f"Delete meal ID '{target_id}' from log date {date_str}? "
+                f"(Note: No entry with ID '{target_id}' currently exists in {date_str}; "
+                f"there are {len(meals)} meal(s) logged on that date.)"
+            )
+            preview = {
+                "date": date_str,
+                "meal_id": target_id,
+                "exists_in_log": False,
+                "meals_on_date": [m.get("meal_name") for m in meals],
+            }
+        return {
+            "action": action,
+            "args": args,
+            "description": desc or human_desc,
+            "target_preview": preview,
+        }
+
+    if action == "clear_daily_log":
+        totals = day_data.get("daily_totals") or {}
+        meal_names = [f"{m.get('meal_name')} ({m.get('meal_id')})" for m in meals]
+        human_desc = (
+            f"Clear ALL {len(meals)} logged meal(s) from {date_str} "
+            f"(total {totals.get('calories', 0)} kcal)?"
+        )
+        return {
+            "action": action,
+            "args": args,
+            "description": desc or human_desc,
+            "target_preview": {
+                "date": date_str,
+                "meals_count": len(meals),
+                "meals": meal_names,
+                "daily_totals": totals,
+            },
+        }
+
+    return {
+        "action": action,
+        "args": args,
+        "description": desc or f"Authorize sensitive action '{action}' on {date_str}.",
+        "target_preview": args,
     }
 
 
@@ -293,7 +378,7 @@ def create_app(
     vision_runner: Optional[Callable[..., Dict[str, Any]]] = None,
     model_discovery_fn: Optional[Callable[[], Dict[str, Any]]] = None,
     upload_dir: Optional[Path] = None,
-    confirmation_timeout_s: float = 120.0,
+    confirmation_timeout_s: float = 180.0,
 ) -> Starlette:
     """Create the Starlette web application with optional injected runners for tests."""
     run_chat = chat_runner or _default_chat_runner
@@ -395,11 +480,13 @@ def create_app(
             jobs[job_id] = job
 
         def _request_confirmation(action: str, args: Dict[str, Any], desc: str = "") -> bool:
-            job["confirmation"] = {
-                "action": action,
-                "args": args,
-                "description": desc or f"Authorize sensitive action '{action}' on {args}.",
-            }
+            job["confirmation"] = _build_confirmation_details(
+                action=action,
+                args=args,
+                desc=desc,
+                resolved_mode=resolved_mode,
+                vision_sandbox=vision_sandbox,
+            )
             job["status"] = "needs_confirmation"
             job["confirm_event"].clear()
             job["ready_event"].set()

@@ -1362,17 +1362,40 @@
           .replace(/`([^`]+)`/g, "<code>$1</code>")
           .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
 
-        const paragraphs = withInlineCode.split(/\n{2,}/);
-        return paragraphs
+        const blocks = withInlineCode.split(/\n{2,}/);
+        return blocks
           .map((block) => {
-            const lines = block.split("\n");
-            if (lines.every((l) => l.trim().startsWith("- ") || l.trim().startsWith("* "))) {
-              const items = lines
-                .map((l) => `<li>${l.trim().slice(2)}</li>`)
-                .join("");
+            const lines = block.split("\n").filter((l) => l.trim() !== "");
+            if (!lines.length) return "";
+            if (lines.length === 1 && /^---+$/.test(lines[0].trim())) {
+              return "<hr>";
+            }
+            if (lines.every((l) => /^#{1,3}\s+/.test(l.trim()))) {
+              return lines
+                .map((l) => `<strong>${l.trim().replace(/^#{1,3}\s+/, "")}</strong>`)
+                .join("<br>");
+            }
+            if (lines.every((l) => /^[-*]\s+/.test(l.trim()))) {
+              const items = lines.map((l) => `<li>${l.trim().slice(2)}</li>`).join("");
               return `<ul>${items}</ul>`;
             }
-            return `<p>${lines.join("<br>")}</p>`;
+            if (lines.every((l) => /^\d+\.\s+/.test(l.trim()))) {
+              const items = lines
+                .map((l) => `<li>${l.trim().replace(/^\d+\.\s+/, "")}</li>`)
+                .join("");
+              return `<ol>${items}</ol>`;
+            }
+            const formattedLines = lines.map((l) => {
+              const trimmed = l.trim();
+              if (/^#{1,3}\s+/.test(trimmed)) {
+                return `<strong>${trimmed.replace(/^#{1,3}\s+/, "")}</strong>`;
+              }
+              if (/^[-*]\s+/.test(trimmed)) {
+                return `• ${trimmed.slice(2)}`;
+              }
+              return l;
+            });
+            return `<p>${formattedLines.join("<br>")}</p>`;
           })
           .join("");
       }
@@ -1540,7 +1563,8 @@
       function showConfirmationModal(jobId, confirmation, placeholderRow) {
         activeConfirmJobId = { jobId, placeholderRow };
         confirmDesc.textContent = confirmation?.description || "Authorize sensitive operation?";
-        confirmArgs.textContent = JSON.stringify(confirmation?.args || {}, null, 2);
+        const detailsPayload = confirmation?.target_preview || confirmation?.args || {};
+        confirmArgs.textContent = JSON.stringify(detailsPayload, null, 2);
         confirmDialog.showModal();
       }
 

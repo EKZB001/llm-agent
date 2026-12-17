@@ -12,7 +12,8 @@ import pytest
 from starlette.testclient import TestClient
 
 from agent_project.model_router import build_candidate_models, call_chat_completion_with_fallback
-from agent_project.web_app import create_app
+from agent_project.vision_agent import VisualSandbox
+from agent_project.web_app import _build_confirmation_details, create_app
 
 
 class _FallbackMockClient:
@@ -272,3 +273,52 @@ def test_web_ui_interactive_confirmation_approve_and_deny(tmp_path: Path) -> Non
     done_deny = client.post("/api/confirm", json={"job_id": pending_d["job_id"], "approved": False})
     assert done_deny.status_code == 200
     assert done_deny.json()["answer"] == "Deletion cancelled by user."
+
+
+def test_confirmation_details_enrich_existing_and_missing_meal(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Confirmation payload includes readable meal items/calories or notes missing IDs."""
+    import json
+    import agent_project.tools as tools_mod
+
+    monkeypatch.setattr(tools_mod, "LOGS_DIR", tmp_path)
+    log_file = tmp_path / "17-12-2026.json"
+    log_file.write_text(
+        json.dumps(
+            {
+                "date": "17-12-2026",
+                "meals": [
+                    {
+                        "meal_id": "meal_abc",
+                        "meal_name": "Lunch",
+                        "items": [{"name": "Chicken Breast", "amount_g": 200, "calories": 330}],
+                        "meal_totals": {"calories": 330, "protein": 62},
+                    }
+                ],
+                "daily_totals": {"calories": 330, "protein": 62},
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    sb = VisualSandbox()
+    existing = _build_confirmation_details(
+        action="delete_meal_entry",
+        args={"date_str": "17-12-2026", "meal_id": "meal_abc"},
+        desc="",
+        resolved_mode="chat",
+        vision_sandbox=sb,
+    )
+    assert existing["target_preview"]["exists_in_log"] is True
+    assert existing["target_preview"]["meal_name"] == "Lunch"
+    assert "Chicken Breast" in existing["description"]
+    assert "330 kcal" in existing["description"]
+
+    missing = _build_confirmation_details(
+        action="delete_meal_entry",
+        args={"date_str": "17-12-2026", "meal_id": "meal_missing"},
+        desc="",
+        resolved_mode="chat",
+        vision_sandbox=sb,
+    )
+    assert missing["target_preview"]["exists_in_log"] is False
+    assert "No entry with ID 'meal_missing'" in missing["description"]

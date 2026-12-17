@@ -30,8 +30,8 @@ CURATED_MODELS: List[Dict[str, str]] = [
     {
         "id": "gemini-3.6-flash",
         "label": "Gemini 3.6 Flash",
-        "tier": "High Intelligence",
-        "description": "Latest Flash reasoning (smaller RPD quota; pairs well with fallback).",
+        "tier": "High Intelligence · Slower",
+        "description": "Thinking model with higher reasoning latency and smaller RPD quota; Flash-Lite is faster for tool loops.",
     },
     {
         "id": "gemini-2.5-pro",

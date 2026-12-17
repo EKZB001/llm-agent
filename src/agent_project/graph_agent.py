@@ -97,7 +97,7 @@ def _call_openai_json_or_text(
     fallback_models: Optional[List[str]] = None,
 ) -> tuple[str, int, int, str]:
     """Call the configured LLM endpoint with retry and automatic model fallback."""
-    client = OpenAI(api_key=API_KEY, base_url=BASE_URL)
+    client = OpenAI(api_key=API_KEY, base_url=BASE_URL, timeout=45.0)
     kwargs: Dict[str, Any] = {
         "messages": messages,
         "temperature": 0.1,

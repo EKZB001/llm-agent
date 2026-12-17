@@ -527,7 +527,7 @@ def _default_vision_model_call_with_fallback(
     auto_fallback: bool = True,
     fallback_models: Optional[List[str]] = None,
 ) -> tuple[str, int, int, float, str]:
-    client = OpenAI(api_key=API_KEY, base_url=BASE_URL)
+    client = OpenAI(api_key=API_KEY, base_url=BASE_URL, timeout=45.0)
     t0 = time.time()
     resp, used_model = call_chat_completion_with_fallback(
         client,
@@ -585,6 +585,7 @@ def run_visual_control_loop(
         trace_output_path.unlink()
 
     sb = sandbox or VisualSandbox()
+    actions_start_idx = len(sb.executed_actions)
     active_model = model_name or os.getenv("VISION_MODEL_NAME") or os.getenv("MODEL_NAME", DEFAULT_VISION_MODEL)
     data_uri = _encode_image_data_uri(image_path)
 
@@ -642,6 +643,7 @@ def run_visual_control_loop(
                 "total_duration_seconds": round(time.time() - run_start, 3),
                 "blocked_actions": blocked_actions,
                 "tool_failures": tool_failures,
+                "executed_actions": sb.executed_actions[actions_start_idx:],
                 "sandbox_state": sb.get_state_summary(target_date),
             }
 
@@ -721,6 +723,7 @@ def run_visual_control_loop(
                 "total_duration_seconds": round(time.time() - run_start, 3),
                 "blocked_actions": blocked_actions,
                 "tool_failures": tool_failures,
+                "executed_actions": sb.executed_actions[actions_start_idx:],
                 "sandbox_state": sb.get_state_summary(target_date),
             }
 
@@ -742,6 +745,7 @@ def run_visual_control_loop(
                 "total_duration_seconds": round(time.time() - run_start, 3),
                 "blocked_actions": blocked_actions,
                 "tool_failures": tool_failures,
+                "executed_actions": sb.executed_actions[actions_start_idx:],
                 "sandbox_state": sb.get_state_summary(target_date),
             }
 

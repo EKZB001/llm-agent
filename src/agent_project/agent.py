@@ -66,7 +66,7 @@ Execution Rules:
 3. Always inspect current state first with 'read_daily_log' before modifying or reporting totals.
 4. If an ingredient is missing, query Open Food Facts or estimate realistic values, and cache it with 'cache_food_item'.
 5. When adding meals, use 'log_meal_entry' or 'save_daily_log'.
-6. If the user asks to delete or clear data, call the corresponding sensitive tool. The Python environment will request human confirmation. If confirmation is denied, inform the user and leave the data unchanged.
+6. NEVER call 'delete_meal_entry' or 'clear_daily_log' unless the user explicitly asked to delete, remove, or clear entries. If previous meals already exist in the log, keep them untouched and report them to the user rather than silently deleting duplicates. When the user explicitly requests deletion, call the sensitive tool and let Python request human confirmation.
 7. In your final response:
    - Summarize operations performed (added/deleted meals or workouts).
    - Present the current daily balance (calories consumed, macros, and calories burned).
@@ -113,7 +113,7 @@ def run_agent_loop(
     """Run the bounded ReAct cycle with policy protection and JSONL tracing."""
     init_trace_file()
 
-    llm_client = client or OpenAI(api_key=API_KEY, base_url=BASE_URL)
+    llm_client = client or OpenAI(api_key=API_KEY, base_url=BASE_URL, timeout=45.0)
     active_model = (model_name or MODEL_NAME).strip()
 
     system_prompt = build_system_prompt()
