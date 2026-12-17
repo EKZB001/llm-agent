@@ -9,8 +9,12 @@ dependencies = [
     "langgraph>=1.2.0,<2",
     "mcp>=2.3.0,<3",
     "openai>=1.100,<3",
+    "pillow>=12.0,<14",
     "pydantic>=2.11,<3",
     "python-dotenv>=1.1,<2",
+    "python-multipart>=0.0.20,<1",
+    "starlette>=0.46,<2",
+    "uvicorn>=0.34,<1",
 ]
 
 [dependency-groups]

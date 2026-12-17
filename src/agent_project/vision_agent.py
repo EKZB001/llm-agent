@@ -27,6 +27,7 @@ if str(PROJECT_ROOT / "src") not in sys.path:
 load_dotenv(dotenv_path=PROJECT_ROOT / ".env")
 
 from agent_project.fitness_mcp_server import DEFAULT_INTENSITY_MET, _load_exercises
+from agent_project.model_router import call_chat_completion_with_fallback
 from agent_project.tools import DATA_DIR
 from agent_project.tracing import calculate_cost, init_trace_file, record_step
 
@@ -520,36 +521,41 @@ Allowed actions and exact `args` structures:
    * Valid example: {{"thought": "Logged meal", "action": "finish", "args": {{"summary": "Logged product...", "decision_basis": "Read directly from label"}}}}"""
 
 
+def _default_vision_model_call_with_fallback(
+    messages: List[Dict[str, Any]],
+    model_name: str,
+    auto_fallback: bool = True,
+    fallback_models: Optional[List[str]] = None,
+) -> tuple[str, int, int, float, str]:
+    client = OpenAI(api_key=API_KEY, base_url=BASE_URL)
+    t0 = time.time()
+    resp, used_model = call_chat_completion_with_fallback(
+        client,
+        preferred_model=model_name,
+        fallback_models=fallback_models,
+        auto_fallback=auto_fallback,
+        messages=messages,
+        temperature=0.1,
+        response_format={"type": "json_object"},
+    )
+    delay = round(time.time() - t0, 3)
+    content = resp.choices[0].message.content or "{}"
+    usage = resp.usage
+    p_tok = usage.prompt_tokens if usage else 0
+    c_tok = usage.completion_tokens if usage else 0
+    return content, p_tok, c_tok, delay, used_model
+
+
 def _default_vision_model_call(
     messages: List[Dict[str, Any]],
     model_name: str,
 ) -> tuple[str, int, int, float]:
-    client = OpenAI(api_key=API_KEY, base_url=BASE_URL)
-    t0 = time.time()
-    last_err: Optional[Exception] = None
-    for attempt in range(4):
-        try:
-            resp = client.chat.completions.create(
-                model=model_name,
-                messages=messages,
-                temperature=0.1,
-                response_format={"type": "json_object"},
-            )
-            delay = round(time.time() - t0, 3)
-            content = resp.choices[0].message.content or "{}"
-            usage = resp.usage
-            p_tok = usage.prompt_tokens if usage else 0
-            c_tok = usage.completion_tokens if usage else 0
-            return content, p_tok, c_tok, delay
-        except Exception as exc:
-            last_err = exc
-            err_s = str(exc)
-            if "503" in err_s or "429" in err_s:
-                wait = 15 if "429" in err_s else 3 * (attempt + 1)
-                time.sleep(wait)
-                continue
-            raise
-    raise last_err or RuntimeError("Vision model invocation error.")
+    content, p_tok, c_tok, delay, _ = _default_vision_model_call_with_fallback(
+        messages=messages,
+        model_name=model_name,
+        auto_fallback=False,
+    )
+    return content, p_tok, c_tok, delay
 
 
 VisionPlannerCallback = Callable[[List[Dict[str, Any]], str], tuple[str, int, int, float]]
@@ -567,6 +573,8 @@ def run_visual_control_loop(
     max_cost_usd: float = MAX_VISION_COST_USD,
     strict_visual_guards: bool = True,
     trace_output_path: Optional[Path] = None,
+    auto_fallback: bool = True,
+    fallback_models: Optional[List[str]] = None,
 ) -> Dict[str, Any]:
     """Run the bounded multimodal Plan -> Validate -> Gate -> Execute -> Observe loop."""
     if not image_path.exists():
@@ -577,7 +585,6 @@ def run_visual_control_loop(
         trace_output_path.unlink()
 
     sb = sandbox or VisualSandbox()
-    planner = planner_fn or _default_vision_model_call
     active_model = model_name or os.getenv("VISION_MODEL_NAME") or os.getenv("MODEL_NAME", DEFAULT_VISION_MODEL)
     data_uri = _encode_image_data_uri(image_path)
 
@@ -627,6 +634,7 @@ def run_visual_control_loop(
             return {
                 "status": "STOPPED_COST_LIMIT",
                 "final_answer": final_msg,
+                "model_used": active_model,
                 "steps": steps_taken,
                 "total_prompt_tokens": total_prompt_tokens,
                 "total_completion_tokens": total_completion_tokens,
@@ -637,7 +645,15 @@ def run_visual_control_loop(
                 "sandbox_state": sb.get_state_summary(target_date),
             }
 
-        raw_response, p_tok, c_tok, delay = planner(messages, active_model)
+        if planner_fn is not None:
+            raw_response, p_tok, c_tok, delay = planner_fn(messages, active_model)
+        else:
+            raw_response, p_tok, c_tok, delay, active_model = _default_vision_model_call_with_fallback(
+                messages=messages,
+                model_name=active_model,
+                auto_fallback=auto_fallback,
+                fallback_models=fallback_models,
+            )
         steps_taken = step
         step_cost = calculate_cost(p_tok, c_tok)
         total_prompt_tokens += p_tok
@@ -697,6 +713,7 @@ def run_visual_control_loop(
                 "status": "COMPLETED",
                 "final_answer": validated_args["summary"],
                 "decision_basis": validated_args.get("decision_basis", ""),
+                "model_used": active_model,
                 "steps": steps_taken,
                 "total_prompt_tokens": total_prompt_tokens,
                 "total_completion_tokens": total_completion_tokens,
@@ -717,6 +734,7 @@ def run_visual_control_loop(
             return {
                 "status": "NEEDS_CLARIFICATION",
                 "final_answer": msg,
+                "model_used": active_model,
                 "steps": steps_taken,
                 "total_prompt_tokens": total_prompt_tokens,
                 "total_completion_tokens": total_completion_tokens,
@@ -762,6 +780,7 @@ def run_visual_control_loop(
     return {
         "status": "STOPPED_STEP_LIMIT",
         "final_answer": limit_msg,
+        "model_used": active_model,
         "steps": steps_taken,
         "total_prompt_tokens": total_prompt_tokens,
         "total_completion_tokens": total_completion_tokens,

@@ -113,6 +113,11 @@ MODEL_PROVIDER=google-ai-studio
 ```
 
 ### Running the Agent
+* **Gemini-style Web Chat UI (recommended — supports image upload, model picker, quota fallback, and offline demo replay):**
+  ```bash
+  python src/agent_project/web_app.py
+  # Then open http://127.0.0.1:8000 in your browser
+  ```
 * **Interactive ReAct CLI mode:**
   ```bash
   python src/agent_project/agent.py

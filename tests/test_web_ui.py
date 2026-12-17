@@ -1,0 +1,274 @@
+"""Tests for dynamic model fallback routing and the Starlette Web Chat UI."""
+
+from __future__ import annotations
+
+import io
+from pathlib import Path
+from types import SimpleNamespace
+from typing import Any, Dict, List
+
+from PIL import Image
+import pytest
+from starlette.testclient import TestClient
+
+from agent_project.model_router import build_candidate_models, call_chat_completion_with_fallback
+from agent_project.web_app import create_app
+
+
+class _FallbackMockClient:
+    """Mock OpenAI client simulating 429 quota exhaustion on the primary model."""
+
+    def __init__(self, fail_models: set[str] | None = None, fatal_error: Exception | None = None) -> None:
+        self.fail_models = fail_models or set()
+        self.fatal_error = fatal_error
+        self.attempted_models: List[str] = []
+        self.chat = self
+        self.completions = self
+
+    def create(self, **kwargs: Any) -> Any:
+        model = kwargs["model"]
+        self.attempted_models.append(model)
+        if self.fatal_error is not None:
+            raise self.fatal_error
+        if model in self.fail_models:
+            raise RuntimeError(f"Error code: 429 - RESOURCE_EXHAUSTED for model {model}")
+        return SimpleNamespace(
+            choices=[SimpleNamespace(message=SimpleNamespace(content=f"Handled by {model}", tool_calls=None))],
+            usage=SimpleNamespace(prompt_tokens=15, completion_tokens=8),
+        )
+
+
+def _make_png_bytes() -> bytes:
+    buf = io.BytesIO()
+    Image.new("RGB", (64, 64), color=(240, 240, 240)).save(buf, format="PNG")
+    return buf.getvalue()
+
+
+def test_model_router_auto_fallback_switches_on_429() -> None:
+    """Auto-fallback immediately moves to the next candidate model on 429 quota exhaustion."""
+    client = _FallbackMockClient(fail_models={"gemini-3.6-flash"})
+    sleep_calls: List[float] = []
+
+    resp, used_model = call_chat_completion_with_fallback(
+        client,
+        preferred_model="gemini-3.6-flash",
+        fallback_models=["gemini-3.5-flash-lite", "gemini-2.5-flash-lite"],
+        auto_fallback=True,
+        sleep_fn=sleep_calls.append,
+        messages=[{"role": "user", "content": "Hello"}],
+    )
+
+    assert used_model == "gemini-3.5-flash-lite"
+    assert client.attempted_models == ["gemini-3.6-flash", "gemini-3.5-flash-lite"]
+    assert sleep_calls == []
+    assert resp.choices[0].message.content == "Handled by gemini-3.5-flash-lite"
+
+
+def test_model_router_raises_non_quota_errors() -> None:
+    """Non-transient 400 errors raise immediately without falling back across models."""
+    client = _FallbackMockClient(fatal_error=ValueError("400 Invalid request payload"))
+    with pytest.raises(ValueError, match="400 Invalid request"):
+        call_chat_completion_with_fallback(
+            client,
+            preferred_model="gemini-3.5-flash-lite",
+            fallback_models=["gemini-2.5-flash-lite"],
+            auto_fallback=True,
+            messages=[{"role": "user", "content": "Test"}],
+        )
+    assert client.attempted_models == ["gemini-3.5-flash-lite"]
+
+
+def test_build_candidate_models_preserves_order_and_respects_disabled_fallback() -> None:
+    assert build_candidate_models("gemini-3.6-flash", ["gemini-3.5-flash-lite", "gemini-3.6-flash"], True) == [
+        "gemini-3.6-flash",
+        "gemini-3.5-flash-lite",
+    ]
+    assert build_candidate_models("gemini-3.6-flash", ["gemini-3.5-flash-lite"], False) == [
+        "gemini-3.6-flash",
+    ]
+
+
+def test_web_ui_index_models_and_offline_replay(tmp_path: Path) -> None:
+    """GET /, GET /api/models, and POST /api/replay respond cleanly without live APIs."""
+    app = create_app(
+        model_discovery_fn=lambda: {
+            "default_model": "gemini-3.5-flash-lite",
+            "models": [{"id": "gemini-3.5-flash-lite", "label": "Gemini 3.5 Flash-Lite", "tier": "Default"}],
+            "live_discovery": False,
+        },
+        upload_dir=tmp_path / "uploads",
+    )
+    client = TestClient(app)
+
+    home = client.get("/")
+    assert home.status_code == 200
+    assert "MacroTrack AI" in home.text
+    assert 'id="model-select"' in home.text
+    assert 'id="confirm-dialog"' in home.text
+
+    models_resp = client.get("/api/models")
+    assert models_resp.status_code == 200
+    assert models_resp.json()["default_model"] == "gemini-3.5-flash-lite"
+
+    replay_resp = client.post("/api/replay")
+    assert replay_resp.status_code == 200
+    replay_data = replay_resp.json()
+    assert replay_data["mode_used"] == "offline_replay"
+    assert replay_data["events_count"] >= 1
+
+
+def test_web_chat_rag_vision_and_cleanup(tmp_path: Path) -> None:
+    """Chat, RAG routing, fallback reporting, and image upload + cleanup work end-to-end."""
+    seen_vision_paths: List[Path] = []
+
+    def mock_chat(**kwargs: Any) -> Dict[str, Any]:
+        return {
+            "answer": "Logged chicken breast.",
+            "status": "COMPLETED",
+            "mode_used": "chat",
+            "model_used": "gemini-2.5-flash-lite",  # Simulate fallback switch
+            "steps": 2,
+            "prompt_tokens": 50,
+            "completion_tokens": 20,
+            "cost_usd": 0.000013,
+            "tool_executions": [{"tool_name": "read_daily_log"}],
+            "blocked_actions": [],
+            "citations": [],
+        }
+
+    def mock_rag(**kwargs: Any) -> Dict[str, Any]:
+        return {
+            "answer": "Eat 1.6-2.2 g/kg protein [protein_and_macros.md#chunk-0].",
+            "status": "ANSWERED_WITH_CITATIONS",
+            "mode_used": "rag",
+            "model_used": kwargs["model_name"],
+            "steps": 4,
+            "prompt_tokens": 80,
+            "completion_tokens": 25,
+            "cost_usd": 0.000018,
+            "tool_executions": [],
+            "blocked_actions": [],
+            "citations": ["protein_and_macros.md#chunk-0"],
+        }
+
+    def mock_vision(**kwargs: Any) -> Dict[str, Any]:
+        img_p: Path = kwargs["image_path"]
+        assert img_p.exists()
+        seen_vision_paths.append(img_p)
+        return {
+            "answer": "Read nutrition table safely.",
+            "status": "COMPLETED",
+            "mode_used": "vision",
+            "model_used": kwargs["model_name"],
+            "decision_basis": "Extracted per-100g macros from label.",
+            "steps": 2,
+            "prompt_tokens": 120,
+            "completion_tokens": 30,
+            "cost_usd": 0.000024,
+            "tool_executions": [],
+            "blocked_actions": [],
+            "citations": [],
+        }
+
+    uploads_dir = tmp_path / "uploads"
+    app = create_app(
+        chat_runner=mock_chat,
+        rag_runner=mock_rag,
+        vision_runner=mock_vision,
+        upload_dir=uploads_dir,
+    )
+    client = TestClient(app)
+
+    # 1. Auto mode routes workout/meal action to chat & flags model fallback
+    chat_resp = client.post(
+        "/api/chat",
+        data={
+            "message": "Log 200g chicken breast today",
+            "mode": "auto",
+            "model": "gemini-3.6-flash",
+            "auto_fallback": "true",
+            "date_str": "10-10-2026",
+        },
+    )
+    assert chat_resp.status_code == 200
+    chat_json = chat_resp.json()
+    assert chat_json["mode_used"] == "chat"
+    assert chat_json["model_used"] == "gemini-2.5-flash-lite"
+    assert chat_json["fallback_triggered"] is True
+
+    # 2. Auto mode routes nutrition guideline question to RAG with citations
+    rag_resp = client.post(
+        "/api/chat",
+        data={
+            "message": "How much protein per kg should a strength athlete consume?",
+            "mode": "auto",
+            "model": "gemini-3.5-flash-lite",
+            "date_str": "10-10-2026",
+        },
+    )
+    assert rag_resp.status_code == 200
+    assert rag_resp.json()["mode_used"] == "rag"
+    assert rag_resp.json()["citations"] == ["protein_and_macros.md#chunk-0"]
+
+    # 3. Vision mode processes valid PNG and unlinks temporary upload afterwards
+    vis_resp = client.post(
+        "/api/chat",
+        data={"message": "Log this label", "mode": "auto", "model": "gemini-3.5-flash-lite"},
+        files={"image": ("label.png", _make_png_bytes(), "image/png")},
+    )
+    assert vis_resp.status_code == 200
+    assert vis_resp.json()["mode_used"] == "vision"
+    assert len(seen_vision_paths) == 1
+    assert not seen_vision_paths[0].exists()
+
+    # 4. Bad extension upload rejected cleanly with 400
+    bad_resp = client.post(
+        "/api/chat",
+        data={"message": "Check image", "mode": "vision"},
+        files={"image": ("notes.txt", b"not an image", "text/plain")},
+    )
+    assert bad_resp.status_code == 400
+
+
+def test_web_ui_interactive_confirmation_approve_and_deny(tmp_path: Path) -> None:
+    """Sensitive operations pause for UI /api/confirm Approve or Deny decisions."""
+
+    def sensitive_chat_runner(**kwargs: Any) -> Dict[str, Any]:
+        confirm_handler = kwargs["confirm_handler"]
+        approved = confirm_handler("delete_meal_entry", {"date_str": "10-10-2026", "meal_id": "meal_001"})
+        return {
+            "answer": "Meal deleted." if approved else "Deletion cancelled by user.",
+            "status": "COMPLETED" if approved else "CONFIRMATION_DENIED",
+            "mode_used": "chat",
+            "model_used": kwargs["model_name"],
+            "steps": 1,
+            "prompt_tokens": 20,
+            "completion_tokens": 10,
+            "cost_usd": 0.000006,
+            "tool_executions": [],
+            "blocked_actions": [] if approved else [{"action": "delete_meal_entry"}],
+            "citations": [],
+        }
+
+    app = create_app(chat_runner=sensitive_chat_runner, upload_dir=tmp_path / "uploads")
+    client = TestClient(app)
+
+    # Approve path
+    start_approve = client.post("/api/chat", data={"message": "Delete meal_001", "mode": "chat"})
+    assert start_approve.status_code == 200
+    pending_a = start_approve.json()
+    assert pending_a["status"] == "needs_confirmation"
+    assert pending_a["confirmation"]["action"] == "delete_meal_entry"
+
+    done_approve = client.post("/api/confirm", json={"job_id": pending_a["job_id"], "approved": True})
+    assert done_approve.status_code == 200
+    assert done_approve.json()["answer"] == "Meal deleted."
+
+    # Deny path
+    start_deny = client.post("/api/chat", data={"message": "Delete meal_001", "mode": "chat"})
+    pending_d = start_deny.json()
+    assert pending_d["status"] == "needs_confirmation"
+
+    done_deny = client.post("/api/confirm", json={"job_id": pending_d["job_id"], "approved": False})
+    assert done_deny.status_code == 200
+    assert done_deny.json()["answer"] == "Deletion cancelled by user."
