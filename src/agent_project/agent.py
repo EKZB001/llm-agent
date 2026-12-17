@@ -109,6 +109,7 @@ def run_agent_loop(
     auto_fallback: bool = True,
     fallback_models: Optional[List[str]] = None,
     metadata_out: Optional[Dict[str, Any]] = None,
+    conversation_history: Optional[List[Dict[str, str]]] = None,
 ) -> str:
     """Run the bounded ReAct cycle with policy protection and JSONL tracing."""
     init_trace_file()
@@ -117,8 +118,17 @@ def run_agent_loop(
     active_model = (model_name or MODEL_NAME).strip()
 
     system_prompt = build_system_prompt()
+    safe_history: List[Dict[str, Any]] = []
+    if conversation_history:
+        for msg in conversation_history[-10:]:
+            role = msg.get("role")
+            content = str(msg.get("content") or "").strip()
+            if role in {"user", "assistant"} and content:
+                safe_history.append({"role": role, "content": content[:1200]})
+
     messages: List[Dict[str, Any]] = [
         {"role": "system", "content": system_prompt},
+        *safe_history,
         {"role": "user", "content": user_query},
     ]
 

@@ -340,3 +340,82 @@ def test_confirmation_details_enrich_existing_and_missing_meal(tmp_path: Path, m
     )
     assert missing["target_preview"]["exists_in_log"] is False
     assert "No entry with ID 'meal_missing'" in missing["description"]
+
+
+def test_web_ui_session_memory_and_vision_followup_without_image(tmp_path: Path) -> None:
+    """Image-only upload runs read-only inspect and feeds a text digest to text follow-ups."""
+    captured_history: List[List[Dict[str, str]]] = []
+    vision_prompts: List[str] = []
+
+    def mock_vision(**kwargs: Any) -> Dict[str, Any]:
+        vision_prompts.append(kwargs["message"])
+        return {
+            "answer": "Chocolate Brownie: 463 kcal / 100g (pack 200g). How many grams did you eat?",
+            "status": "COMPLETED",
+            "mode_used": "vision",
+            "model_used": kwargs["model_name"],
+            "decision_basis": "463 kcal, 7.7g protein, 29g fat, 45.6g carbs per 100g",
+            "steps": 1,
+            "prompt_tokens": 100,
+            "completion_tokens": 30,
+            "cost_usd": 0.000022,
+            "tool_executions": [],
+            "blocked_actions": [],
+            "citations": [],
+        }
+
+    def mock_chat(**kwargs: Any) -> Dict[str, Any]:
+        captured_history.append(list(kwargs.get("conversation_history") or []))
+        return {
+            "answer": "Logged 100g Chocolate Brownie (463 kcal).",
+            "status": "COMPLETED",
+            "mode_used": "chat",
+            "model_used": kwargs["model_name"],
+            "steps": 2,
+            "prompt_tokens": 60,
+            "completion_tokens": 20,
+            "cost_usd": 0.000014,
+            "tool_executions": [{"tool_name": "log_meal_entry"}],
+            "blocked_actions": [],
+            "citations": [],
+        }
+
+    app = create_app(
+        chat_runner=mock_chat,
+        vision_runner=mock_vision,
+        upload_dir=tmp_path / "uploads",
+    )
+    client = TestClient(app)
+
+    # 1. Image-only upload asks portion (read-only) without logging blindly
+    r1 = client.post(
+        "/api/chat",
+        data={"session_id": "sess-1", "mode": "auto", "model": "gemini-3.5-flash-lite"},
+        files={"image": ("brownie.png", _make_png_bytes(), "image/png")},
+    )
+    assert r1.status_code == 200
+    assert "ONLY (read-only)" in vision_prompts[0]
+
+    # 2. Follow-up text without image (even if mode stayed 'vision') works and receives digest
+    r2 = client.post(
+        "/api/chat",
+        data={
+            "session_id": "sess-1",
+            "message": "I ate 100g of it today",
+            "mode": "vision",
+            "model": "gemini-3.5-flash-lite",
+        },
+    )
+    assert r2.status_code == 200
+    assert r2.json()["mode_used"] == "chat"
+    assert len(captured_history[0]) == 2
+    assert "[Vision Label Digest]" in captured_history[0][1]["content"]
+    assert "463 kcal" in captured_history[0][1]["content"]
+
+    # 3. Fresh session_id starts cleanly with zero carried history
+    r3 = client.post(
+        "/api/chat",
+        data={"session_id": "sess-2", "message": "Check my daily log", "mode": "chat"},
+    )
+    assert r3.status_code == 200
+    assert captured_history[1] == []

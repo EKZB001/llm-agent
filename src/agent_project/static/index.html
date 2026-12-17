@@ -1149,7 +1149,7 @@
             <img id="attachment-thumb" class="attachment-thumb" alt="Selected image preview">
             <div class="attachment-info">
               <div id="attachment-name" class="attachment-name">label.png</div>
-              <div class="attachment-hint">Vision Guard mode will inspect this image safely</div>
+              <div class="attachment-hint">Image attached — this turn will use Vision Guard, then continue in your active mode</div>
             </div>
             <button id="attachment-remove" type="button" class="attachment-remove" aria-label="Remove attached image">&times;</button>
           </div>
@@ -1163,7 +1163,7 @@
           </div>
         </form>
         <div class="composer-footnote">
-          Policy protected: destructive operations prompt for confirmation; unreadable labels trigger clarification instead of guessing.
+          Policy protected: conversation memory (last 5 turns + label digest) avoids re-sending images; sensitive deletions prompt for confirmation.
         </div>
       </section>
     </main>
@@ -1224,6 +1224,7 @@
       const confirmApproveBtn = document.getElementById("confirm-approve-btn");
 
       let selectedMode = "auto";
+      let sessionId = (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : ("sess_" + Date.now());
       let pendingFile = null;
       let pendingPreviewUrl = null;
       let busy = false;
@@ -1344,7 +1345,6 @@
         attachmentThumb.src = pendingPreviewUrl;
         attachmentName.textContent = `${file.name || "pasted-image.png"} (${Math.max(1, Math.round(file.size / 1024))} KB)`;
         attachmentStrip.classList.add("visible");
-        setMode("vision");
         promptInput.focus();
       }
 
@@ -1679,6 +1679,7 @@
 
         const formData = new FormData();
         formData.append("message", text);
+        formData.append("session_id", sessionId);
         formData.append("mode", explicitMode || selectedMode);
         formData.append("model", modelSelect.value);
         formData.append("auto_fallback", String(autoFallbackChk.checked));
@@ -1781,6 +1782,7 @@
 
       newChatBtn.addEventListener("click", () => {
         clearAttachment();
+        sessionId = (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : ("sess_" + Date.now());
         const children = Array.from(transcriptInner.children);
         children.forEach((child) => {
           if (child !== heroSection) child.remove();

@@ -319,6 +319,7 @@ def _default_chat_runner(
     confirm_handler: Callable[[str, Dict[str, Any]], bool],
     model_name: str,
     auto_fallback: bool,
+    conversation_history: Optional[List[Dict[str, str]]] = None,
 ) -> Dict[str, Any]:
     meta: Dict[str, Any] = {}
     answer = run_agent_loop(
@@ -327,6 +328,7 @@ def _default_chat_runner(
         model_name=model_name,
         auto_fallback=auto_fallback,
         metadata_out=meta,
+        conversation_history=conversation_history,
     )
     return {
         "answer": answer,
@@ -524,6 +526,9 @@ def create_app(
     vision_sandbox = PersistentWebSandbox()
     jobs_lock = threading.Lock()
     jobs: Dict[str, Dict[str, Any]] = {}
+    sessions_lock = threading.Lock()
+    sessions: Dict[str, List[Dict[str, str]]] = {}
+    max_history_messages = 10  # 5 user/assistant exchanges (~150-400 extra tokens)
 
     async def index_page(request: Any) -> FileResponse:
         return FileResponse(STATIC_DIR / "index.html", media_type="text/html")
@@ -554,6 +559,8 @@ def create_app(
             return JSONResponse({"error": "Invalid multipart form request."}, status_code=400)
 
         message = str(form.get("message") or "").strip()
+        user_display_message = message or "[Uploaded nutrition/workout image]"
+        session_id = str(form.get("session_id") or "default").strip()[:64] or "default"
         mode = str(form.get("mode") or "auto").strip().lower()
         model_name = str(form.get("model") or get_default_model()).strip()
         auto_fallback = _parse_bool(form.get("auto_fallback"), default=True)
@@ -585,19 +592,20 @@ def create_app(
             )
 
         if not message and saved_image_path:
-            message = "Inspect this image, extract exact nutrition values if clearly readable, and summarize or ask for clarification."
-
-        if mode == "vision" and saved_image_path is None:
-            return JSONResponse(
-                {"error": "Vision mode requires attaching an image (PNG, JPG, or WEBP)."},
-                status_code=400,
+            message = (
+                "Inspect this nutrition/workout image ONLY (read-only). Extract exact macro values "
+                "(per 100g/serving and package size if clearly visible), summarize them clearly, "
+                "and ask the user how many grams or servings they ate before logging anything."
             )
 
         resolved_mode = mode
         if saved_image_path is not None:
             resolved_mode = "vision"
-        elif mode == "auto":
+        elif mode in {"auto", "vision"}:
             resolved_mode = "rag" if _should_route_to_rag(message) else "chat"
+
+        with sessions_lock:
+            history_snapshot = list(sessions.get(session_id, []))
 
         job_id = uuid.uuid4().hex[:12]
         job: Dict[str, Any] = {
@@ -655,7 +663,25 @@ def create_app(
                         confirm_handler=lambda a, args: _request_confirmation(a, args, ""),
                         model_name=model_name,
                         auto_fallback=auto_fallback,
+                        conversation_history=history_snapshot,
                     )
+
+                # Store concise sliding-window digest (text-only, never re-sending image bytes)
+                answer_text = str(out.get("answer") or "").strip()
+                basis_text = str(out.get("decision_basis") or "").strip()
+                digest = answer_text
+                if resolved_mode == "vision" and basis_text:
+                    digest = f"[Vision Label Digest] {answer_text} (Basis: {basis_text})"
+                with sessions_lock:
+                    hist = sessions.setdefault(session_id, [])
+                    hist.append({"role": "user", "content": user_display_message[:500]})
+                    hist.append({"role": "assistant", "content": digest[:700]})
+                    if len(hist) > max_history_messages:
+                        sessions[session_id] = hist[-max_history_messages:]
+                    if len(sessions) > 40:
+                        oldest_key = next(iter(sessions))
+                        if oldest_key != session_id:
+                            sessions.pop(oldest_key, None)
 
                 out["latency_s"] = round(time.time() - t0, 3)
                 out["requested_model"] = model_name
