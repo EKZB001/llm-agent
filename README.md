@@ -113,7 +113,9 @@ MODEL_PROVIDER=google-ai-studio
 ```
 
 ### Running the Agent
-* **Gemini-style Web Chat UI (recommended — supports image upload, model picker, quota fallback, and offline demo replay):**
+* **One-click Windows Web UI launcher (activates `.venv`, starts the server, and opens the browser):**
+  Double-click [`start_macrotrack.bat`](start_macrotrack.bat) (or run `start_macrotrack.bat` in terminal).
+* **Gemini-style Web Chat UI (manual launch — supports image upload, model picker, quota fallback, and offline demo replay):**
   ```bash
   python src/agent_project/web_app.py
   # Then open http://127.0.0.1:8000 in your browser
