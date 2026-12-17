@@ -12,7 +12,6 @@ import pytest
 from starlette.testclient import TestClient
 
 from agent_project.model_router import build_candidate_models, call_chat_completion_with_fallback
-from agent_project.vision_agent import VisualSandbox
 from agent_project.web_app import PersistentWebSandbox, _build_confirmation_details, create_app
 
 
@@ -104,8 +103,18 @@ def test_web_ui_index_models_and_offline_replay(tmp_path: Path) -> None:
     home = client.get("/")
     assert home.status_code == 200
     assert "MacroTrack AI" in home.text
+    assert 'href="/static/styles.css"' in home.text
+    assert 'src="/static/app.js"' in home.text
     assert 'id="model-select"' in home.text
     assert 'id="confirm-dialog"' in home.text
+
+    css_resp = client.get("/static/styles.css")
+    assert css_resp.status_code == 200
+    assert "--brand-navy" in css_resp.text
+
+    js_resp = client.get("/static/app.js")
+    assert js_resp.status_code == 200
+    assert "sessionId" in js_resp.text
 
     models_resp = client.get("/api/models")
     assert models_resp.status_code == 200

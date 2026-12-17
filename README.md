@@ -331,3 +331,33 @@ python src/agent_project/demo_e2e.py --replay
 python src/agent_project/evaluate_rag.py
 python src/agent_project/evaluate_vision.py
 ```
+
+---
+
+## 11. Codebase Architecture & Module Map
+
+```text
+src/agent_project/
+├── agent.py                 # Stage 1 ReAct agent loop, prompt & history window
+├── tools.py                 # Read-only, reversible write & sensitive domain tools
+├── policy.py                # Deterministic Pydantic validation & confirmation gate
+├── tracing.py               # JSONL step tracing & token/cost telemetry
+├── mcp_server.py            # Local Nutrition MCP server (routed via policy.py)
+├── fitness_mcp_server.py    # Local Fitness MET & workout MCP server
+├── mcp_client.py            # Multi-MCP client hub aggregating local stdio servers
+├── rag_index.py             # Local FastEmbed vector index & chunking over docs/
+├── citations.py             # Deterministic citation extraction & verification
+├── graph_agent.py           # Stage 3 LangGraph RAG workflow & abstention router
+├── vision_agent.py          # Stage 4 safe multimodal loop, VisualSandbox & guards
+├── vision_fixtures.py       # Synthetic evaluation image generator
+├── model_router.py          # Model discovery & automatic 429/503 quota fallback
+├── web_state.py             # Web upload validation, meal normalization & state sync
+├── web_app.py               # Starlette web server, session memory & /api/* routes
+├── static/
+│   ├── index.html           # Semantic HTML5 shell for Gemini-style Web Chat UI
+│   ├── styles.css           # Light/dark tokens, layout, spinner & modal styling
+│   └── app.js               # Client state, upload/paste, markdown & modal controller
+├── demo_e2e.py              # Unified E2E demo & offline backup trace replay
+├── evaluate_rag.py          # Fixed RAG evaluation suite runner
+└── evaluate_vision.py       # Fixed 3x Vision evaluation suite runner
+```
