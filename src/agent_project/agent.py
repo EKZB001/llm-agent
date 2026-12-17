@@ -23,6 +23,7 @@ if sys.platform == "win32":
 
 load_dotenv(dotenv_path=PROJECT_ROOT / ".env")
 
+from agent_project.model_router import call_chat_completion_with_fallback
 from agent_project.policy import execute_tool_with_policy
 from agent_project.tools import TOOL_DEFINITIONS
 from agent_project.tracing import calculate_cost, init_trace_file, record_step
@@ -65,7 +66,7 @@ Execution Rules:
 3. Always inspect current state first with 'read_daily_log' before modifying or reporting totals.
 4. If an ingredient is missing, query Open Food Facts or estimate realistic values, and cache it with 'cache_food_item'.
 5. When adding meals, use 'log_meal_entry' or 'save_daily_log'.
-6. If the user asks to delete or clear data, call the corresponding sensitive tool. The Python environment will request human confirmation. If confirmation is denied, inform the user and leave the data unchanged.
+6. NEVER call 'delete_meal_entry' or 'clear_daily_log' unless the user explicitly asked to delete, remove, or clear entries. If previous meals already exist in the log, keep them untouched and report them to the user rather than silently deleting duplicates. When the user explicitly requests deletion, call the sensitive tool and let Python request human confirmation.
 7. In your final response:
    - Summarize operations performed (added/deleted meals or workouts).
    - Present the current daily balance (calories consumed, macros, and calories burned).
@@ -87,20 +88,15 @@ def execute_tool_call(
 
 def _call_model_with_retry(client: Any, **kwargs: Any) -> Any:
     """Invoke chat completion with retries for transient 503/429 errors."""
-    last_err: Exception | None = None
-    for attempt in range(4):
-        try:
-            return client.chat.completions.create(**kwargs)
-        except Exception as exc:
-            last_err = exc
-            err_str = str(exc)
-            if "503" in err_str or "429" in err_str:
-                wait_time = 15 if "429" in err_str else 3 * (attempt + 1)
-                print(f"  [API Retry] Rate limit / API overload. Waiting {wait_time}s (attempt {attempt + 1}/4)...")
-                time.sleep(wait_time)
-                continue
-            raise
-    raise last_err or RuntimeError("Unknown API invocation error.")
+    model = kwargs.pop("model", MODEL_NAME)
+    resp, _ = call_chat_completion_with_fallback(
+        client,
+        preferred_model=model,
+        auto_fallback=False,
+        retries_per_model=4,
+        **kwargs,
+    )
+    return resp
 
 
 def run_agent_loop(
@@ -109,15 +105,30 @@ def run_agent_loop(
     custom_tools: Optional[List[Dict[str, Any]]] = None,
     hub: Optional[Any] = None,
     client: Optional[Any] = None,
+    model_name: Optional[str] = None,
+    auto_fallback: bool = True,
+    fallback_models: Optional[List[str]] = None,
+    metadata_out: Optional[Dict[str, Any]] = None,
+    conversation_history: Optional[List[Dict[str, str]]] = None,
 ) -> str:
     """Run the bounded ReAct cycle with policy protection and JSONL tracing."""
     init_trace_file()
 
-    llm_client = client or OpenAI(api_key=API_KEY, base_url=BASE_URL)
+    llm_client = client or OpenAI(api_key=API_KEY, base_url=BASE_URL, timeout=45.0)
+    active_model = (model_name or MODEL_NAME).strip()
 
     system_prompt = build_system_prompt()
+    safe_history: List[Dict[str, Any]] = []
+    if conversation_history:
+        for msg in conversation_history[-10:]:
+            role = msg.get("role")
+            content = str(msg.get("content") or "").strip()
+            if role in {"user", "assistant"} and content:
+                safe_history.append({"role": role, "content": content[:1200]})
+
     messages: List[Dict[str, Any]] = [
         {"role": "system", "content": system_prompt},
+        *safe_history,
         {"role": "user", "content": user_query},
     ]
 
@@ -130,19 +141,30 @@ def run_agent_loop(
         tools_to_use = TOOL_DEFINITIONS
 
     print(f"[Agent] Query: {user_query}")
+    print(f"[Agent] Model: {active_model} (auto_fallback={auto_fallback})")
     print(f"[Agent] Max step limit: {MAX_STEPS}\n" + "-" * 50)
+
+    total_prompt_tokens = 0
+    total_completion_tokens = 0
+    total_cost_usd = 0.0
+    all_tool_executions: List[Dict[str, Any]] = []
+    blocked_actions: List[Dict[str, Any]] = []
+    steps_completed = 0
 
     for step in range(1, MAX_STEPS + 1):
         step_start = time.time()
         print(f"\n[Step {step}/{MAX_STEPS}] Model reasoning...")
 
-        response = _call_model_with_retry(
+        response, active_model = call_chat_completion_with_fallback(
             llm_client,
-            model=MODEL_NAME,
+            preferred_model=active_model,
+            fallback_models=fallback_models,
+            auto_fallback=auto_fallback,
             messages=messages,
             tools=tools_to_use,
             tool_choice="auto",
         )
+        steps_completed = step
 
         delay = round(time.time() - step_start, 3)
         message = response.choices[0].message
@@ -151,12 +173,15 @@ def run_agent_loop(
         prompt_tokens = usage.prompt_tokens if usage else 0
         completion_tokens = usage.completion_tokens if usage else 0
         cost = calculate_cost(prompt_tokens, completion_tokens)
+        total_prompt_tokens += prompt_tokens
+        total_completion_tokens += completion_tokens
+        total_cost_usd = round(total_cost_usd + cost, 6)
 
         trace_entry: Dict[str, Any] = {
             "step": step,
             "timestamp": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
             "model_provider": os.getenv("MODEL_PROVIDER", "google-ai-studio"),
-            "model": MODEL_NAME,
+            "model": active_model,
             "response_time_seconds": delay,
             "delay_seconds": delay,
             "tokens": {
@@ -176,6 +201,17 @@ def run_agent_loop(
             print(f"[Step {step}] Goal reached — agent finished loop.")
             trace_entry["status"] = "COMPLETED"
             record_step(trace_entry)
+            if metadata_out is not None:
+                metadata_out.update({
+                    "model_used": active_model,
+                    "steps": steps_completed,
+                    "prompt_tokens": total_prompt_tokens,
+                    "completion_tokens": total_completion_tokens,
+                    "cost_usd": total_cost_usd,
+                    "tool_executions": all_tool_executions,
+                    "blocked_actions": blocked_actions,
+                    "status": "COMPLETED",
+                })
             return message.content or "No summary provided."
 
         # Execute requested tools under policy supervision and return observations
@@ -193,11 +229,15 @@ def run_agent_loop(
             else:
                 tool_output = execute_tool_call(fn_name, fn_args, confirm_handler=confirm_handler)
 
-            trace_entry["tool_executions"].append({
+            exec_rec = {
                 "tool_name": fn_name,
                 "arguments": fn_args,
                 "output": tool_output,
-            })
+            }
+            trace_entry["tool_executions"].append(exec_rec)
+            all_tool_executions.append(exec_rec)
+            if isinstance(tool_output, dict) and tool_output.get("status") in {"blocked", "error"}:
+                blocked_actions.append({"tool_name": fn_name, "detail": tool_output})
 
             messages.append({
                 "role": "tool",
@@ -214,10 +254,21 @@ def run_agent_loop(
         "step": MAX_STEPS + 1,
         "timestamp": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
         "model_provider": os.getenv("MODEL_PROVIDER", "google-ai-studio"),
-        "model": MODEL_NAME,
+        "model": active_model,
         "status": "STOPPED_MAX_STEPS",
         "message": fallback_message,
     })
+    if metadata_out is not None:
+        metadata_out.update({
+            "model_used": active_model,
+            "steps": steps_completed,
+            "prompt_tokens": total_prompt_tokens,
+            "completion_tokens": total_completion_tokens,
+            "cost_usd": total_cost_usd,
+            "tool_executions": all_tool_executions,
+            "blocked_actions": blocked_actions,
+            "status": "STOPPED_MAX_STEPS",
+        })
     return fallback_message
 
 

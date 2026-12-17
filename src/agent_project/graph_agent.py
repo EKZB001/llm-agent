@@ -28,6 +28,7 @@ load_dotenv(dotenv_path=PROJECT_ROOT / ".env")
 
 from agent_project.citations import verify_answer_citations
 from agent_project.fitness_mcp_server import estimate_burned_calories, get_daily_workouts
+from agent_project.model_router import call_chat_completion_with_fallback
 from agent_project.policy import execute_tool_with_policy
 from agent_project.rag_index import LocalRAGIndex, build_or_load_index
 from agent_project.tracing import calculate_cost, init_trace_file, record_step
@@ -77,6 +78,10 @@ class GraphAgentState(TypedDict, total=False):
     outcome_status: str
     total_prompt_tokens: int
     total_completion_tokens: int
+    model_name: Optional[str]
+    auto_fallback: bool
+    fallback_models: Optional[List[str]]
+    model_used: str
     step_trace: Annotated[List[Dict[str, Any]], operator.add]
 
 
@@ -87,35 +92,31 @@ AnswerCallback = Callable[[GraphAgentState, bool], Dict[str, Any]]
 def _call_openai_json_or_text(
     messages: List[Dict[str, str]],
     expect_json: bool = False,
-) -> tuple[str, int, int]:
-    """Call the configured LLM endpoint with retry handling for 429/503."""
-    client = OpenAI(api_key=API_KEY, base_url=BASE_URL)
+    model_name: Optional[str] = None,
+    auto_fallback: bool = True,
+    fallback_models: Optional[List[str]] = None,
+) -> tuple[str, int, int, str]:
+    """Call the configured LLM endpoint with retry and automatic model fallback."""
+    client = OpenAI(api_key=API_KEY, base_url=BASE_URL, timeout=45.0)
     kwargs: Dict[str, Any] = {
-        "model": MODEL_NAME,
         "messages": messages,
         "temperature": 0.1,
     }
     if expect_json:
         kwargs["response_format"] = {"type": "json_object"}
 
-    last_err: Optional[Exception] = None
-    for attempt in range(4):
-        try:
-            resp = client.chat.completions.create(**kwargs)
-            content = resp.choices[0].message.content or ""
-            usage = resp.usage
-            p_tok = usage.prompt_tokens if usage else 0
-            c_tok = usage.completion_tokens if usage else 0
-            return content, p_tok, c_tok
-        except Exception as exc:
-            last_err = exc
-            err_str = str(exc)
-            if "503" in err_str or "429" in err_str:
-                wait_time = 15 if "429" in err_str else 3 * (attempt + 1)
-                time.sleep(wait_time)
-                continue
-            raise
-    raise last_err or RuntimeError("Failed to invoke LLM endpoint.")
+    resp, used_model = call_chat_completion_with_fallback(
+        client,
+        preferred_model=model_name or MODEL_NAME,
+        fallback_models=fallback_models,
+        auto_fallback=auto_fallback,
+        **kwargs,
+    )
+    content = resp.choices[0].message.content or ""
+    usage = resp.usage
+    p_tok = usage.prompt_tokens if usage else 0
+    c_tok = usage.completion_tokens if usage else 0
+    return content, p_tok, c_tok, used_model
 
 
 def _format_chunks_for_prompt(chunks: List[Dict[str, Any]]) -> str:
@@ -184,9 +185,12 @@ Return ONLY a valid JSON object with these fields:
         f"Domain Tool Observations:\n{tools_str}"
     )
 
-    raw_text, p_tok, c_tok = _call_openai_json_or_text(
+    raw_text, p_tok, c_tok, used_model = _call_openai_json_or_text(
         [{"role": "system", "content": system_prompt}, {"role": "user", "content": user_msg}],
         expect_json=True,
+        model_name=state.get("model_used") or state.get("model_name"),
+        auto_fallback=state.get("auto_fallback", True),
+        fallback_models=state.get("fallback_models"),
     )
     try:
         parsed = json.loads(raw_text)
@@ -199,6 +203,7 @@ Return ONLY a valid JSON object with these fields:
 
     parsed["prompt_tokens"] = p_tok
     parsed["completion_tokens"] = c_tok
+    parsed["model_used"] = used_model
     return parsed
 
 
@@ -228,14 +233,18 @@ CRITICAL RULES:
         f"Tool results:\n{tools_str}"
     )
 
-    answer_text, p_tok, c_tok = _call_openai_json_or_text(
+    answer_text, p_tok, c_tok, used_model = _call_openai_json_or_text(
         [{"role": "system", "content": system_prompt}, {"role": "user", "content": user_msg}],
         expect_json=False,
+        model_name=state.get("model_used") or state.get("model_name"),
+        auto_fallback=state.get("auto_fallback", True),
+        fallback_models=state.get("fallback_models"),
     )
     return {
         "answer": answer_text.strip(),
         "prompt_tokens": p_tok,
         "completion_tokens": c_tok,
+        "model_used": used_model,
     }
 
 
@@ -312,10 +321,12 @@ def build_rag_graph(
 
         p_tok = int(raw_decision.get("prompt_tokens", 0))
         c_tok = int(raw_decision.get("completion_tokens", 0))
+        used_model = str(raw_decision.get("model_used") or state.get("model_used") or state.get("model_name") or MODEL_NAME)
 
         trace_rec = {
             "node": "assess_evidence",
             "timestamp": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+            "model": used_model,
             "decision": action,
             "reason": reason,
             "refined_query": refined_query,
@@ -333,6 +344,7 @@ def build_rag_graph(
             "missing_evidence": missing_evidence,
             "total_prompt_tokens": state.get("total_prompt_tokens", 0) + p_tok,
             "total_completion_tokens": state.get("total_completion_tokens", 0) + c_tok,
+            "model_used": used_model,
             "step_trace": [trace_rec],
         }
 
@@ -424,11 +436,13 @@ def build_rag_graph(
         out = answerer(state, False)
         p_tok = int(out.get("prompt_tokens", 0))
         c_tok = int(out.get("completion_tokens", 0))
+        used_model = str(out.get("model_used") or state.get("model_used") or state.get("model_name") or MODEL_NAME)
         draft = str(out.get("answer", "")).strip()
 
         trace_rec = {
             "node": "generate_answer",
             "timestamp": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+            "model": used_model,
             "tokens": {"prompt": p_tok, "completion": c_tok},
             "estimated_cost_usd": calculate_cost(p_tok, c_tok),
         }
@@ -436,6 +450,7 @@ def build_rag_graph(
             "draft_answer": draft,
             "total_prompt_tokens": state.get("total_prompt_tokens", 0) + p_tok,
             "total_completion_tokens": state.get("total_completion_tokens", 0) + c_tok,
+            "model_used": used_model,
             "step_trace": [trace_rec],
         }
 
@@ -636,9 +651,13 @@ def run_rag_graph(
     decide_fn: Optional[DecisionCallback] = None,
     answer_fn: Optional[AnswerCallback] = None,
     trace_output_path: Optional[Path] = None,
+    model_name: Optional[str] = None,
+    auto_fallback: bool = True,
+    fallback_models: Optional[List[str]] = None,
 ) -> GraphAgentState:
     """Execute the compiled LangGraph workflow and record JSONL step trace."""
     t_start = time.time()
+    selected_model = (model_name or MODEL_NAME).strip()
     compiled = build_rag_graph(
         rag_index=rag_index,
         decide_fn=decide_fn,
@@ -658,11 +677,16 @@ def run_rag_graph(
         "repair_attempted": False,
         "total_prompt_tokens": 0,
         "total_completion_tokens": 0,
+        "model_name": selected_model,
+        "auto_fallback": auto_fallback,
+        "fallback_models": fallback_models,
+        "model_used": selected_model,
         "step_trace": [],
     }
 
     final_state: GraphAgentState = compiled.invoke(initial_state)
     total_delay = round(time.time() - t_start, 3)
+    resolved_model = final_state.get("model_used") or selected_model
 
     init_trace_file()
     steps = final_state.get("step_trace", [])
@@ -670,7 +694,7 @@ def run_rag_graph(
         enriched = {
             "step": idx,
             "model_provider": os.getenv("MODEL_PROVIDER", "google-ai-studio"),
-            "model": MODEL_NAME,
+            "model": step_rec.get("model", resolved_model),
             "status": final_state.get("outcome_status", "IN_PROGRESS") if idx == len(steps) else "IN_PROGRESS",
             **step_rec,
         }

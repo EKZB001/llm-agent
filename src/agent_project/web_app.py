@@ -1,0 +1,448 @@
+"""Starlette Web UI & API server for the MacroTrack multimodal AI agent."""
+
+from __future__ import annotations
+
+import argparse
+import os
+from pathlib import Path
+import sys
+import threading
+import time
+from typing import Any, Callable, Dict, List, Optional
+import uuid
+
+from dotenv import load_dotenv
+from starlette.applications import Starlette
+from starlette.concurrency import run_in_threadpool
+from starlette.datastructures import UploadFile
+from starlette.responses import FileResponse, JSONResponse
+from starlette.routing import Mount, Route
+from starlette.staticfiles import StaticFiles
+import uvicorn
+
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
+if str(PROJECT_ROOT / "src") not in sys.path:
+    sys.path.insert(0, str(PROJECT_ROOT / "src"))
+
+load_dotenv(dotenv_path=PROJECT_ROOT / ".env")
+
+from agent_project.agent import run_agent_loop
+from agent_project.demo_e2e import BACKUP_TRACE_PATH, replay_backup_demo
+from agent_project.graph_agent import run_rag_graph
+from agent_project.model_router import discover_available_models, get_default_model
+from agent_project.rag_index import LocalRAGIndex, build_or_load_index
+from agent_project.vision_agent import VisualSandbox, run_visual_control_loop
+from agent_project.web_state import (
+    PersistentWebSandbox,
+    build_confirmation_details,
+    collect_daily_state,
+    parse_bool_flag,
+    should_route_to_rag,
+    validate_and_save_upload,
+    validate_date_str,
+)
+
+# Backward-compatible re-exports for existing imports/tests
+_build_confirmation_details = build_confirmation_details
+
+STATIC_DIR = Path(__file__).resolve().parent / "static"
+DEFAULT_UPLOAD_DIR = PROJECT_ROOT / "traces" / "web_uploads"
+
+_RAG_INDEX_LOCK = threading.Lock()
+_CACHED_RAG_INDEX: Optional[LocalRAGIndex] = None
+
+
+def get_shared_rag_index() -> LocalRAGIndex:
+    """Return a cached LocalRAGIndex built once per server process."""
+    global _CACHED_RAG_INDEX
+    with _RAG_INDEX_LOCK:
+        if _CACHED_RAG_INDEX is None:
+            _CACHED_RAG_INDEX = build_or_load_index()
+        return _CACHED_RAG_INDEX
+
+
+# ============================================================================
+# 1. DEFAULT AGENT MODE RUNNERS
+# ============================================================================
+
+def _default_chat_runner(
+    *,
+    message: str,
+    confirm_handler: Callable[[str, Dict[str, Any]], bool],
+    model_name: str,
+    auto_fallback: bool,
+    conversation_history: Optional[List[Dict[str, str]]] = None,
+) -> Dict[str, Any]:
+    meta: Dict[str, Any] = {}
+    answer = run_agent_loop(
+        user_query=message,
+        confirm_handler=confirm_handler,
+        model_name=model_name,
+        auto_fallback=auto_fallback,
+        metadata_out=meta,
+        conversation_history=conversation_history,
+    )
+    return {
+        "answer": answer,
+        "status": meta.get("status", "COMPLETED"),
+        "mode_used": "chat",
+        "model_used": meta.get("model_used", model_name),
+        "steps": meta.get("steps", 1),
+        "prompt_tokens": meta.get("prompt_tokens", 0),
+        "completion_tokens": meta.get("completion_tokens", 0),
+        "cost_usd": meta.get("cost_usd", 0.0),
+        "tool_executions": meta.get("tool_executions", []),
+        "blocked_actions": meta.get("blocked_actions", []),
+        "citations": [],
+    }
+
+
+def _default_rag_runner(
+    *,
+    message: str,
+    date_str: str,
+    model_name: str,
+    auto_fallback: bool,
+) -> Dict[str, Any]:
+    idx = get_shared_rag_index()
+    state = run_rag_graph(
+        user_query=message,
+        target_date=date_str,
+        rag_index=idx,
+        model_name=model_name,
+        auto_fallback=auto_fallback,
+    )
+    p_tok = int(state.get("total_prompt_tokens", 0))
+    c_tok = int(state.get("total_completion_tokens", 0))
+    return {
+        "answer": state.get("final_answer") or "No response produced.",
+        "status": state.get("outcome_status", "COMPLETED"),
+        "mode_used": "rag",
+        "model_used": state.get("model_used", model_name),
+        "steps": len(state.get("step_trace", [])),
+        "prompt_tokens": p_tok,
+        "completion_tokens": c_tok,
+        "cost_usd": round((p_tok * 0.0000001) + (c_tok * 0.0000004), 6),
+        "tool_executions": state.get("tool_observations", []),
+        "blocked_actions": [],
+        "citations": state.get("verified_citations", []),
+    }
+
+
+def _default_vision_runner(
+    *,
+    message: str,
+    image_path: Path,
+    date_str: str,
+    sandbox: VisualSandbox,
+    confirm_handler: Callable[[str, Dict[str, Any], str], bool],
+    model_name: str,
+    auto_fallback: bool,
+) -> Dict[str, Any]:
+    res = run_visual_control_loop(
+        user_goal=message,
+        image_path=image_path,
+        target_date=date_str,
+        sandbox=sandbox,
+        confirm_handler=confirm_handler,
+        model_name=model_name,
+        auto_fallback=auto_fallback,
+    )
+    return {
+        "answer": res.get("final_answer", "No response produced."),
+        "status": res.get("status", "COMPLETED"),
+        "mode_used": "vision",
+        "model_used": res.get("model_used", model_name),
+        "decision_basis": res.get("decision_basis", ""),
+        "steps": res.get("steps", 1),
+        "prompt_tokens": res.get("total_prompt_tokens", 0),
+        "completion_tokens": res.get("total_completion_tokens", 0),
+        "cost_usd": res.get("total_cost_usd", 0.0),
+        "tool_executions": res.get("executed_actions", []),
+        "blocked_actions": res.get("blocked_actions", []),
+        "citations": [],
+        "sandbox_state": res.get("sandbox_state"),
+    }
+
+
+# ============================================================================
+# 2. JOB COORDINATION & STARLETTE APPLICATION FACTORY
+# ============================================================================
+
+async def _await_job_transition(
+    job_id: str,
+    job: Dict[str, Any],
+    jobs: Dict[str, Dict[str, Any]],
+    jobs_lock: threading.Lock,
+    timeout_s: float,
+) -> JSONResponse:
+    """Wait for the worker thread to request confirmation, finish, or fail."""
+    signaled = await run_in_threadpool(job["ready_event"].wait, timeout_s)
+    if not signaled:
+        with jobs_lock:
+            jobs.pop(job_id, None)
+        return JSONResponse({"error": "Agent request timed out."}, status_code=504)
+
+    if job["status"] == "needs_confirmation":
+        return JSONResponse({
+            "status": "needs_confirmation",
+            "job_id": job_id,
+            "confirmation": job["confirmation"],
+        })
+
+    with jobs_lock:
+        jobs.pop(job_id, None)
+
+    if job["status"] == "error":
+        return JSONResponse({"error": job["error"] or "Agent execution failed."}, status_code=500)
+
+    return JSONResponse(job["result"])
+
+
+def create_app(
+    *,
+    chat_runner: Optional[Callable[..., Dict[str, Any]]] = None,
+    rag_runner: Optional[Callable[..., Dict[str, Any]]] = None,
+    vision_runner: Optional[Callable[..., Dict[str, Any]]] = None,
+    model_discovery_fn: Optional[Callable[[], Dict[str, Any]]] = None,
+    upload_dir: Optional[Path] = None,
+    confirmation_timeout_s: float = 180.0,
+) -> Starlette:
+    """Create the Starlette web application with optional injected runners for tests."""
+    run_chat = chat_runner or _default_chat_runner
+    run_rag = rag_runner or _default_rag_runner
+    run_vision = vision_runner or _default_vision_runner
+    list_models = model_discovery_fn or discover_available_models
+    active_upload_dir = upload_dir or DEFAULT_UPLOAD_DIR
+
+    vision_sandbox = PersistentWebSandbox()
+    jobs_lock = threading.Lock()
+    jobs: Dict[str, Dict[str, Any]] = {}
+    sessions_lock = threading.Lock()
+    sessions: Dict[str, List[Dict[str, str]]] = {}
+    max_history_messages = 10  # Keep last 5 user/assistant exchanges (~150-400 extra tokens)
+
+    async def index_page(request: Any) -> FileResponse:
+        return FileResponse(STATIC_DIR / "index.html", media_type="text/html")
+
+    async def health(request: Any) -> JSONResponse:
+        return JSONResponse({"status": "ok", "service": "macrotrack-web"})
+
+    async def get_models(request: Any) -> JSONResponse:
+        return JSONResponse(await run_in_threadpool(list_models))
+
+    async def get_state(request: Any) -> JSONResponse:
+        try:
+            date_str = validate_date_str(request.query_params.get("date_str"))
+        except ValueError:
+            return JSONResponse({"error": "Invalid date_str format. Expected DD-MM-YYYY."}, status_code=400)
+        return JSONResponse(await run_in_threadpool(collect_daily_state, date_str, vision_sandbox))
+
+    async def post_chat(request: Any) -> JSONResponse:
+        try:
+            form = await request.form()
+        except Exception:
+            return JSONResponse({"error": "Invalid multipart form request."}, status_code=400)
+
+        message = str(form.get("message") or "").strip()
+        user_display_message = message or "[Uploaded nutrition/workout image]"
+        session_id = str(form.get("session_id") or "default").strip()[:64] or "default"
+        mode = str(form.get("mode") or "auto").strip().lower()
+        model_name = str(form.get("model") or get_default_model()).strip()
+        auto_fallback = parse_bool_flag(form.get("auto_fallback"), default=True)
+
+        try:
+            date_str = validate_date_str(form.get("date_str"))
+        except ValueError:
+            return JSONResponse({"error": "Invalid date_str format. Expected DD-MM-YYYY."}, status_code=400)
+
+        if mode not in {"auto", "chat", "rag", "vision"}:
+            return JSONResponse({"error": f"Unsupported mode '{mode}'."}, status_code=400)
+
+        upload = form.get("image")
+        saved_image_path: Optional[Path] = None
+        if isinstance(upload, UploadFile) and (upload.filename or "").strip():
+            try:
+                saved_image_path = await run_in_threadpool(
+                    validate_and_save_upload, upload, active_upload_dir
+                )
+            except ValueError as exc:
+                return JSONResponse({"error": str(exc)}, status_code=400)
+
+        if not message and not saved_image_path:
+            return JSONResponse(
+                {"error": "Please enter a message or attach a nutrition/workout image."},
+                status_code=400,
+            )
+
+        if not message and saved_image_path:
+            message = (
+                "Inspect this nutrition/workout image ONLY (read-only). Extract exact macro values "
+                "(per 100g/serving and package size if clearly visible), summarize them clearly, "
+                "and ask the user how many grams or servings they ate before logging anything."
+            )
+
+        resolved_mode = mode
+        if saved_image_path is not None:
+            resolved_mode = "vision"
+        elif mode in {"auto", "vision"}:
+            resolved_mode = "rag" if should_route_to_rag(message) else "chat"
+
+        with sessions_lock:
+            history_snapshot = list(sessions.get(session_id, []))
+
+        job_id = uuid.uuid4().hex[:12]
+        job: Dict[str, Any] = {
+            "status": "running",
+            "ready_event": threading.Event(),
+            "confirm_event": threading.Event(),
+            "confirm_decision": False,
+            "confirmation": None,
+            "result": None,
+            "error": None,
+        }
+        with jobs_lock:
+            jobs[job_id] = job
+
+        def _request_confirmation(action: str, args: Dict[str, Any], desc: str = "") -> bool:
+            job["confirmation"] = build_confirmation_details(
+                action=action,
+                args=args,
+                desc=desc,
+                resolved_mode=resolved_mode,
+                vision_sandbox=vision_sandbox,
+            )
+            job["status"] = "needs_confirmation"
+            job["confirm_event"].clear()
+            job["ready_event"].set()
+
+            got_reply = job["confirm_event"].wait(timeout=confirmation_timeout_s)
+            return bool(got_reply and job["confirm_decision"])
+
+        def _record_session_digest(out: Dict[str, Any]) -> None:
+            answer_text = str(out.get("answer") or "").strip()
+            basis_text = str(out.get("decision_basis") or "").strip()
+            digest = (
+                f"[Vision Label Digest] {answer_text} (Basis: {basis_text})"
+                if resolved_mode == "vision" and basis_text
+                else answer_text
+            )
+            with sessions_lock:
+                hist = sessions.setdefault(session_id, [])
+                hist.append({"role": "user", "content": user_display_message[:500]})
+                hist.append({"role": "assistant", "content": digest[:700]})
+                if len(hist) > max_history_messages:
+                    sessions[session_id] = hist[-max_history_messages:]
+                if len(sessions) > 40:
+                    oldest = next(iter(sessions))
+                    if oldest != session_id:
+                        sessions.pop(oldest, None)
+
+        def _worker() -> None:
+            t0 = time.time()
+            try:
+                if resolved_mode == "vision":
+                    assert saved_image_path is not None
+                    out = run_vision(
+                        message=message,
+                        image_path=saved_image_path,
+                        date_str=date_str,
+                        sandbox=vision_sandbox,
+                        confirm_handler=lambda a, args, desc: _request_confirmation(a, args, desc),
+                        model_name=model_name,
+                        auto_fallback=auto_fallback,
+                    )
+                elif resolved_mode == "rag":
+                    out = run_rag(
+                        message=message,
+                        date_str=date_str,
+                        model_name=model_name,
+                        auto_fallback=auto_fallback,
+                    )
+                else:
+                    out = run_chat(
+                        message=message,
+                        confirm_handler=lambda a, args: _request_confirmation(a, args, ""),
+                        model_name=model_name,
+                        auto_fallback=auto_fallback,
+                        conversation_history=history_snapshot,
+                    )
+
+                _record_session_digest(out)
+                out["latency_s"] = round(time.time() - t0, 3)
+                out["requested_model"] = model_name
+                out["fallback_triggered"] = out.get("model_used", model_name) != model_name
+                out["state_snapshot"] = collect_daily_state(date_str, vision_sandbox)
+                job["result"] = out
+                job["status"] = "completed"
+            except Exception as exc:
+                job["error"] = str(exc)
+                job["status"] = "error"
+            finally:
+                if saved_image_path is not None:
+                    saved_image_path.unlink(missing_ok=True)
+                job["ready_event"].set()
+
+        threading.Thread(target=_worker, daemon=True).start()
+        return await _await_job_transition(job_id, job, jobs, jobs_lock, confirmation_timeout_s)
+
+    async def post_confirm(request: Any) -> JSONResponse:
+        try:
+            body = await request.json()
+        except Exception:
+            return JSONResponse({"error": "Invalid JSON body."}, status_code=400)
+
+        job_id = str(body.get("job_id") or "").strip()
+        approved = bool(body.get("approved", False))
+        with jobs_lock:
+            job = jobs.get(job_id)
+
+        if job is None:
+            return JSONResponse({"error": "Confirmation session expired or not found."}, status_code=404)
+        if job["status"] != "needs_confirmation":
+            return JSONResponse({"error": "No pending confirmation for this session."}, status_code=409)
+
+        job["ready_event"].clear()
+        job["confirm_decision"] = approved
+        job["status"] = "running"
+        job["confirm_event"].set()
+        return await _await_job_transition(job_id, job, jobs, jobs_lock, confirmation_timeout_s)
+
+    async def post_replay(request: Any) -> JSONResponse:
+        events = await run_in_threadpool(replay_backup_demo, BACKUP_TRACE_PATH)
+        return JSONResponse({
+            "status": "COMPLETED",
+            "mode_used": "offline_replay",
+            "trace_file": str(BACKUP_TRACE_PATH.name),
+            "events_count": len(events),
+            "events": events,
+        })
+
+    routes = [
+        Route("/", index_page, methods=["GET"]),
+        Mount("/static", StaticFiles(directory=STATIC_DIR), name="static"),
+        Route("/health", health, methods=["GET"]),
+        Route("/api/models", get_models, methods=["GET"]),
+        Route("/api/state", get_state, methods=["GET"]),
+        Route("/api/chat", post_chat, methods=["POST"]),
+        Route("/api/confirm", post_confirm, methods=["POST"]),
+        Route("/api/replay", post_replay, methods=["POST"]),
+    ]
+    return Starlette(routes=routes)
+
+
+app = create_app()
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Start the MacroTrack Web Chat UI server.")
+    parser.add_argument("--host", default=os.getenv("WEB_HOST", "127.0.0.1"))
+    parser.add_argument("--port", type=int, default=int(os.getenv("WEB_PORT", "8000")))
+    args = parser.parse_args()
+
+    print(f"MacroTrack Web UI running at http://{args.host}:{args.port}")
+    uvicorn.run(app, host=args.host, port=args.port, log_level="info")
+
+
+if __name__ == "__main__":
+    main()

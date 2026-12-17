@@ -1,0 +1,209 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="color-scheme" content="light dark">
+  <script>
+    try {
+      const savedScheme = localStorage.getItem("macrotrack-color-scheme");
+      if (savedScheme === "light" || savedScheme === "dark") {
+        document.querySelector('meta[name="color-scheme"]').content = savedScheme;
+      }
+    } catch (_) {}
+  </script>
+  <title>MacroTrack AI — Multimodal Nutrition &amp; Fitness Agent</title>
+  <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+  <div class="app-shell">
+    <aside id="sidebar" class="sidebar" aria-label="Workspace controls">
+      <div class="brand-row">
+        <div class="brand-title-wrap">
+          <div class="spark-badge" aria-hidden="true">M</div>
+          <div>
+            <div class="brand-name">MacroTrack AI</div>
+            <div class="brand-sub">Multimodal &amp; RAG Agent</div>
+          </div>
+        </div>
+      </div>
+
+      <button id="new-chat-btn" type="button" class="btn-new-chat">
+        <span>+ New Conversation</span>
+      </button>
+
+      <div class="sidebar-section">
+        <div class="section-label">Agent Mode</div>
+        <div class="mode-grid" role="group" aria-label="Execution mode">
+          <button type="button" class="mode-pill" data-mode="auto" aria-pressed="true">Auto Route</button>
+          <button type="button" class="mode-pill" data-mode="chat" aria-pressed="false">Tools &amp; MCP</button>
+          <button type="button" class="mode-pill" data-mode="rag" aria-pressed="false">RAG Evidence</button>
+          <button type="button" class="mode-pill" data-mode="vision" aria-pressed="false">Vision Guard</button>
+        </div>
+      </div>
+
+      <div class="sidebar-section">
+        <div class="date-row">
+          <label for="target-date">Target Date</label>
+          <input id="target-date" type="text" pattern="\d{2}-\d{2}-\d{4}" title="DD-MM-YYYY format">
+        </div>
+      </div>
+
+      <div class="telemetry-card" aria-live="polite">
+        <div class="telemetry-header">
+          <span>Daily Balance Snapshot</span>
+          <button id="refresh-state-btn" type="button" class="telemetry-refresh">Refresh</button>
+        </div>
+        <div class="kcal-grid">
+          <div class="kcal-stat">
+            <div id="stat-intake" class="kcal-val">0</div>
+            <div class="kcal-lbl">Intake kcal</div>
+          </div>
+          <div class="kcal-stat">
+            <div id="stat-burned" class="kcal-val">0</div>
+            <div class="kcal-lbl">Burned kcal</div>
+          </div>
+          <div class="kcal-stat">
+            <div id="stat-net" class="kcal-val">0</div>
+            <div class="kcal-lbl">Net kcal</div>
+          </div>
+        </div>
+        <div id="stat-macros" class="macro-row">
+          <span>P: 0g · C: 0g · F: 0g</span>
+          <span>0 meals · 0 workouts</span>
+        </div>
+      </div>
+
+      <div class="sidebar-section">
+        <div class="section-label">Presentation Quick Prompts</div>
+        <div class="preset-list">
+          <button type="button" class="preset-btn" data-mode="chat"
+            data-prompt="I ate 200g of chicken breast and ran 45 minutes moderate pace (weight 75 kg). Calculate my net calorie balance for today.">
+            Log meal + workout net balance (Tools &amp; MCP)
+          </button>
+          <button type="button" class="preset-btn" data-mode="rag"
+            data-prompt="How many grams of protein per kg of body weight should a strength athlete consume daily?">
+            Strength protein recommendation (RAG Citations)
+          </button>
+          <button type="button" class="preset-btn" data-mode="rag"
+            data-prompt="Which WADA banned substances require a medical exemption in competitive sports?">
+            Out-of-scope medical test (RAG Abstention)
+          </button>
+          <button type="button" class="preset-btn" data-mode="chat"
+            data-prompt="Inspect today's daily log and delete the first logged meal.">
+            Test sensitive deletion security gate
+          </button>
+        </div>
+      </div>
+
+      <div class="sidebar-section">
+        <div class="section-label">Offline Safety Net</div>
+        <button id="replay-btn" type="button" class="btn-replay">
+          <span>Offline Backup Replay</span>
+        </button>
+      </div>
+
+      <div class="sidebar-footer">
+        <span>Eryk Zerbin · 494651</span>
+        <button id="theme-toggle-btn" type="button" class="icon-btn" title="Toggle light or dark theme">
+          Theme
+        </button>
+      </div>
+    </aside>
+
+    <main class="main-area">
+      <header class="topbar">
+        <div class="topbar-left">
+          <button id="mobile-menu-btn" type="button" class="icon-btn mobile-menu-btn" aria-label="Toggle sidebar">
+            Menu
+          </button>
+          <div class="model-picker-wrap">
+            <label for="model-select" class="sr-only">Select Gemini Model</label>
+            <select id="model-select" name="model" class="model-select" aria-label="Model selector">
+              <option value="gemini-3.5-flash-lite" selected>Gemini 3.5 Flash-Lite</option>
+            </select>
+          </div>
+          <label class="fallback-toggle" title="Automatically switch to the next available Gemini model if rate/quota limit (429) occurs">
+            <input id="auto-fallback-chk" type="checkbox" checked>
+            <span>Auto-fallback on 429</span>
+          </label>
+        </div>
+        <div id="status-pill" class="status-pill" aria-live="polite">
+          <span class="status-dot" aria-hidden="true"></span>
+          <span id="status-text">Ready</span>
+        </div>
+      </header>
+
+      <div id="transcript-wrap" class="transcript-wrap" role="log" aria-live="polite">
+        <div id="transcript-inner" class="transcript-inner">
+          <section id="hero" class="hero">
+            <div>
+              <h1><span class="hero-gradient">Hello, Eryk</span></h1>
+              <p>
+                Ask MacroTrack to log meals, calculate MET workouts, verify nutrition guidance with cited documents, or inspect food label photos safely.
+              </p>
+            </div>
+            <div class="starter-grid">
+              <button type="button" class="starter-card preset-btn" data-mode="chat"
+                data-prompt="Read today's daily log and report calories and protein.">
+                <span class="starter-tag">Tools &amp; MCP</span>
+                <span class="starter-title">Inspect Today&apos;s Macros</span>
+                <span class="starter-desc">Check logged meals, workouts, and calorie balance through policy-verified tools.</span>
+              </button>
+              <button type="button" class="starter-card preset-btn" data-mode="rag"
+                data-prompt="What does creatine supplementation evidence recommend for loading and maintenance doses?">
+                <span class="starter-tag">LangGraph RAG</span>
+                <span class="starter-title">Cited Nutrition Evidence</span>
+                <span class="starter-desc">Retrieve local markdown guidelines with deterministic citation verification.</span>
+              </button>
+              <button type="button" class="starter-card" id="hero-upload-btn">
+                <span class="starter-tag">Vision Guard</span>
+                <span class="starter-title">Upload Nutrition Label Photo</span>
+                <span class="starter-desc">Attach or paste (Ctrl+V) a label photo with prompt-injection &amp; bounds guards.</span>
+              </button>
+            </div>
+          </section>
+        </div>
+      </div>
+
+      <section class="composer-region" aria-label="Message composer">
+        <form id="chat-form" class="composer-box">
+          <div id="attachment-strip" class="attachment-strip">
+            <img id="attachment-thumb" class="attachment-thumb" alt="Selected image preview">
+            <div class="attachment-info">
+              <div id="attachment-name" class="attachment-name">label.png</div>
+              <div class="attachment-hint">Image attached — this turn will use Vision Guard, then continue in your active mode</div>
+            </div>
+            <button id="attachment-remove" type="button" class="attachment-remove" aria-label="Remove attached image">&times;</button>
+          </div>
+
+          <div class="composer-input-row">
+            <input id="image-input" type="file" accept=".png,.jpg,.jpeg,.webp,image/png,image/jpeg,image/webp" hidden>
+            <button id="attach-btn" type="button" class="circle-btn" title="Attach image (PNG, JPG, WEBP)" aria-label="Attach image">+</button>
+            <textarea id="prompt-input" class="composer-textarea" rows="1"
+              placeholder="Ask MacroTrack, drop a nutrition label image, or press Ctrl+V to paste a screenshot..."></textarea>
+            <button id="send-btn" type="submit" class="circle-btn send" title="Send message" aria-label="Send message">&#10148;</button>
+          </div>
+        </form>
+        <div class="composer-footnote">
+          Policy protected: conversation memory (last 5 turns + label digest) avoids re-sending images; sensitive deletions prompt for confirmation.
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- Native modal dialog preserves accessibility and focus trapping -->
+  <dialog id="confirm-dialog" aria-labelledby="confirm-title">
+    <div class="dialog-kicker">Sensitive Policy Gate</div>
+    <h2 id="confirm-title" class="dialog-title">Confirm Sensitive Action</h2>
+    <p id="confirm-desc" class="dialog-desc">Authorize this state-modifying operation?</p>
+    <pre id="confirm-args" class="dialog-args">{}</pre>
+    <div class="dialog-actions">
+      <button id="confirm-deny-btn" type="button" class="btn-deny" autofocus>Deny</button>
+      <button id="confirm-approve-btn" type="button" class="btn-approve">Approve &amp; Execute</button>
+    </div>
+  </dialog>
+
+  <script src="/static/app.js" defer></script>
+</body>
+</html>
