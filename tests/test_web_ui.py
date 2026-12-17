@@ -13,7 +13,7 @@ from starlette.testclient import TestClient
 
 from agent_project.model_router import build_candidate_models, call_chat_completion_with_fallback
 from agent_project.vision_agent import VisualSandbox
-from agent_project.web_app import _build_confirmation_details, create_app
+from agent_project.web_app import PersistentWebSandbox, _build_confirmation_details, create_app
 
 
 class _FallbackMockClient:
@@ -289,9 +289,12 @@ def test_confirmation_details_enrich_existing_and_missing_meal(tmp_path: Path, m
                 "meals": [
                     {
                         "meal_id": "meal_abc",
-                        "meal_name": "Lunch",
+                        "name": "Lunch",
+                        "calories": 330,
+                        "protein": 62,
+                        "fats": 7.2,
+                        "carbs": 0.0,
                         "items": [{"name": "Chicken Breast", "amount_g": 200, "calories": 330}],
-                        "meal_totals": {"calories": 330, "protein": 62},
                     }
                 ],
                 "daily_totals": {"calories": 330, "protein": 62},
@@ -300,7 +303,7 @@ def test_confirmation_details_enrich_existing_and_missing_meal(tmp_path: Path, m
         encoding="utf-8",
     )
 
-    sb = VisualSandbox()
+    sb = PersistentWebSandbox()
     existing = _build_confirmation_details(
         action="delete_meal_entry",
         args={"date_str": "17-12-2026", "meal_id": "meal_abc"},
@@ -310,8 +313,23 @@ def test_confirmation_details_enrich_existing_and_missing_meal(tmp_path: Path, m
     )
     assert existing["target_preview"]["exists_in_log"] is True
     assert existing["target_preview"]["meal_name"] == "Lunch"
+    assert existing["target_preview"]["meal_totals"]["calories"] == 330.0
     assert "Chicken Breast" in existing["description"]
-    assert "330 kcal" in existing["description"]
+    assert "330.0 kcal" in existing["description"]
+
+    # Also verify PersistentWebSandbox persists Vision meals to tools.LOGS_DIR
+    log_res = sb.execute(
+        "log_meal_entry",
+        {
+            "date_str": "17-12-2026",
+            "meal_name": "Brownie",
+            "items": [{"name": "Brownie", "amount_g": 200, "calories": 926, "protein": 15.4, "fats": 58, "carbs": 91.2}],
+        },
+    )
+    assert log_res["status"] == "success"
+    summary = sb.get_state_summary("17-12-2026")
+    assert summary["meals_count"] == 2
+    assert summary["daily_totals"]["calories"] == 1256.0
 
     missing = _build_confirmation_details(
         action="delete_meal_entry",

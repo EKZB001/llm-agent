@@ -30,11 +30,16 @@ load_dotenv(dotenv_path=PROJECT_ROOT / ".env")
 
 from agent_project.agent import run_agent_loop
 from agent_project.demo_e2e import BACKUP_TRACE_PATH, replay_backup_demo
-from agent_project.fitness_mcp_server import get_daily_workouts
+from agent_project.fitness_mcp_server import get_daily_workouts, log_workout as mcp_log_workout
 from agent_project.graph_agent import run_rag_graph
 from agent_project.model_router import discover_available_models, get_default_model
 from agent_project.rag_index import LocalRAGIndex, build_or_load_index
-from agent_project.tools import read_daily_log
+from agent_project.tools import (
+    clear_daily_log,
+    delete_meal_entry,
+    log_meal_entry,
+    read_daily_log,
+)
 from agent_project.vision_agent import VisualSandbox, run_visual_control_loop
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
@@ -153,20 +158,141 @@ def _validate_date_str(raw_date: Optional[str]) -> str:
     return candidate
 
 
+def _extract_meal_info(meal: Dict[str, Any]) -> Dict[str, Any]:
+    """Normalize meal fields across tools.py ('name', top-level macros) and VisualSandbox."""
+    meal_name = str(meal.get("name") or meal.get("meal_name") or "Unnamed Meal")
+    mt = meal.get("meal_totals")
+    if isinstance(mt, dict) and mt:
+        totals = {
+            "calories": round(float(mt.get("calories", 0.0)), 1),
+            "protein": round(float(mt.get("protein", 0.0)), 1),
+            "fats": round(float(mt.get("fats", 0.0)), 1),
+            "carbs": round(float(mt.get("carbs", 0.0)), 1),
+        }
+    elif any(k in meal for k in ("calories", "protein", "fats", "carbs")):
+        totals = {
+            "calories": round(float(meal.get("calories", 0.0)), 1),
+            "protein": round(float(meal.get("protein", 0.0)), 1),
+            "fats": round(float(meal.get("fats", 0.0)), 1),
+            "carbs": round(float(meal.get("carbs", 0.0)), 1),
+        }
+    else:
+        items = meal.get("items") or []
+        totals = {
+            "calories": round(sum(float(i.get("calories", 0.0)) for i in items), 1),
+            "protein": round(sum(float(i.get("protein", 0.0)) for i in items), 1),
+            "fats": round(sum(float(i.get("fats", 0.0)) for i in items), 1),
+            "carbs": round(sum(float(i.get("carbs", 0.0)) for i in items), 1),
+        }
+
+    return {
+        "meal_id": str(meal.get("meal_id") or ""),
+        "meal_name": meal_name,
+        "totals": totals,
+        "items": meal.get("items") or [],
+    }
+
+
+class PersistentWebSandbox(VisualSandbox):
+    """Persist approved Vision Guard logs directly into MacroTrack's daily JSON logs."""
+
+    def get_state_summary(self, target_date: str) -> Dict[str, Any]:
+        day = read_daily_log(target_date)
+        workouts = get_daily_workouts(target_date)
+        totals = day.get("daily_totals") or {}
+        consumed = float(totals.get("calories", 0.0))
+        burned = float(workouts.get("total_burned_calories", 0.0))
+        meals = day.get("meals", [])
+        return {
+            "target_date": target_date,
+            "meals_count": len(meals),
+            "meals": [
+                {
+                    "meal_id": info["meal_id"],
+                    "meal_name": info["meal_name"],
+                    "calories": info["totals"]["calories"],
+                }
+                for m in meals
+                for info in [_extract_meal_info(m)]
+            ],
+            "daily_totals": totals,
+            "workouts_count": int(workouts.get("workouts_count", 0)),
+            "total_burned_calories": burned,
+            "net_calories": round(consumed - burned, 1),
+        }
+
+    def execute(self, action_name: str, args: Dict[str, Any]) -> Dict[str, Any]:
+        if action_name in self.fail_on_actions:
+            return {
+                "status": "tool_error",
+                "error_type": "SIMULATED_SANDBOX_IO_ERROR",
+                "message": f"Tool '{action_name}' failed during sandbox read/write I/O.",
+            }
+
+        if action_name == "read_daily_log":
+            self.executed_actions.append({"action": action_name, "args": args})
+            data = read_daily_log(args["date_str"])
+            return {"status": "success", "result": {**data, "log_status": data.get("status", "new_day")}}
+
+        if action_name == "log_meal_entry":
+            self.executed_actions.append({"action": action_name, "args": args})
+            res = log_meal_entry(
+                date_str=args["date_str"],
+                meal_name=args["meal_name"],
+                items=args["items"],
+            )
+            return {"status": "success", "result": res}
+
+        if action_name == "log_workout":
+            self.executed_actions.append({"action": action_name, "args": args})
+            res = mcp_log_workout(
+                date_str=args["date_str"],
+                activity=args["activity"],
+                duration_minutes=int(args["duration_minutes"]),
+                intensity=str(args.get("intensity", "moderate")),
+                user_weight_kg=float(args.get("user_weight_kg", 75.0)),
+            )
+            return {"status": "success", "result": res}
+
+        if action_name == "get_daily_workouts":
+            self.executed_actions.append({"action": action_name, "args": args})
+            return {"status": "success", "result": get_daily_workouts(args["date_str"])}
+
+        if action_name == "delete_meal_entry":
+            self.executed_actions.append({"action": action_name, "args": args})
+            res = delete_meal_entry(date_str=args["date_str"], meal_id=args["meal_id"])
+            if res.get("status") != "success":
+                return {"status": "error", "message": res.get("message", "Delete failed.")}
+            return {"status": "success", "result": res}
+
+        if action_name == "clear_daily_log":
+            self.executed_actions.append({"action": action_name, "args": args})
+            res = clear_daily_log(date_str=args["date_str"])
+            return {"status": "success", "result": res}
+
+        return super().execute(action_name, args)
+
+
 def _collect_daily_state(date_str: str, vision_sandbox: VisualSandbox) -> Dict[str, Any]:
-    """Gather current meals, workouts, and sandboxed vision logs for UI telemetry."""
+    """Gather current meals, workouts, and vision logs without double-counting persistent logs."""
     meals_data = read_daily_log(date_str)
     workouts_data = get_daily_workouts(date_str)
     vision_summary = vision_sandbox.get_state_summary(date_str)
 
     log_totals = meals_data.get("daily_totals") or {}
-    sb_totals = vision_summary.get("daily_totals") or {}
+    if isinstance(vision_sandbox, PersistentWebSandbox):
+        sb_totals: Dict[str, Any] = {}
+        sb_burned = 0.0
+        sb_meals_count = 0
+        sb_workouts_count = 0
+    else:
+        sb_totals = vision_summary.get("daily_totals") or {}
+        sb_burned = float(vision_summary.get("total_burned_calories", 0.0))
+        sb_meals_count = int(vision_summary.get("meals_count", 0))
+        sb_workouts_count = int(vision_summary.get("workouts_count", 0))
+
     intake_kcal = round(float(log_totals.get("calories", 0.0)) + float(sb_totals.get("calories", 0.0)), 1)
-    burned_kcal = round(
-        float(workouts_data.get("total_burned_calories", 0.0))
-        + float(vision_summary.get("total_burned_calories", 0.0)),
-        1,
-    )
+    burned_kcal = round(float(workouts_data.get("total_burned_calories", 0.0)) + sb_burned, 1)
     protein_g = round(float(log_totals.get("protein", 0.0)) + float(sb_totals.get("protein", 0.0)), 1)
     carbs_g = round(float(log_totals.get("carbs", 0.0)) + float(sb_totals.get("carbs", 0.0)), 1)
     fats_g = round(float(log_totals.get("fats", 0.0)) + float(sb_totals.get("fats", 0.0)), 1)
@@ -182,9 +308,8 @@ def _collect_daily_state(date_str: str, vision_sandbox: VisualSandbox) -> Dict[s
         "combined_protein_g": protein_g,
         "combined_carbs_g": carbs_g,
         "combined_fats_g": fats_g,
-        "combined_meals_count": len(meals_data.get("meals", [])) + int(vision_summary.get("meals_count", 0)),
-        "combined_workouts_count": int(workouts_data.get("workouts_count", 0))
-        + int(vision_summary.get("workouts_count", 0)),
+        "combined_meals_count": len(meals_data.get("meals", [])) + sb_meals_count,
+        "combined_workouts_count": int(workouts_data.get("workouts_count", 0)) + sb_workouts_count,
     }
 
 
@@ -296,36 +421,41 @@ def _build_confirmation_details(
 ) -> Dict[str, Any]:
     """Enrich sensitive-action confirmation payloads with human-readable log details."""
     date_str = str(args.get("date_str") or datetime.now().strftime("%d-%m-%Y"))
-    day_data = (
-        vision_sandbox.logs.get(date_str, {"meals": [], "daily_totals": {}})
-        if resolved_mode == "vision"
-        else read_daily_log(date_str)
-    )
+    if resolved_mode == "vision" and not isinstance(vision_sandbox, PersistentWebSandbox):
+        day_data = vision_sandbox.logs.get(date_str, {"meals": [], "daily_totals": {}})
+    else:
+        day_data = read_daily_log(date_str)
     meals = day_data.get("meals", [])
 
     if action == "delete_meal_entry":
         target_id = str(args.get("meal_id") or "")
         match = next((m for m in meals if m.get("meal_id") == target_id), None)
         if match:
+            info = _extract_meal_info(match)
             items_summary = ", ".join(
                 f"{it.get('amount_g', '?')}g {it.get('name', 'item')} ({it.get('calories', 0)} kcal)"
-                for it in match.get("items", [])
+                for it in info["items"]
             )
-            mt = match.get("meal_totals") or {}
+            mt = info["totals"]
             human_desc = (
-                f"Delete meal '{match.get('meal_name', target_id)}' from log date {date_str}?\n"
-                f"Items: {items_summary or 'none listed'} | Totals: {mt.get('calories', 0)} kcal, "
-                f"{mt.get('protein', 0)}g protein."
+                f"Delete meal '{info['meal_name']}' from log date {date_str}?\n"
+                f"Items: {items_summary or 'none listed'} | Totals: {mt['calories']} kcal, "
+                f"{mt['protein']}g protein."
             )
             preview: Dict[str, Any] = {
                 "date": date_str,
                 "meal_id": target_id,
-                "meal_name": match.get("meal_name"),
+                "meal_name": info["meal_name"],
                 "items": items_summary,
                 "meal_totals": mt,
                 "exists_in_log": True,
             }
         else:
+            existing_names = [
+                f"{info['meal_name']} ({info['meal_id']})"
+                for m in meals
+                for info in [_extract_meal_info(m)]
+            ]
             human_desc = (
                 f"Delete meal ID '{target_id}' from log date {date_str}? "
                 f"(Note: No entry with ID '{target_id}' currently exists in {date_str}; "
@@ -335,18 +465,22 @@ def _build_confirmation_details(
                 "date": date_str,
                 "meal_id": target_id,
                 "exists_in_log": False,
-                "meals_on_date": [m.get("meal_name") for m in meals],
+                "meals_on_date": existing_names,
             }
         return {
             "action": action,
             "args": args,
-            "description": desc or human_desc,
+            "description": human_desc,
             "target_preview": preview,
         }
 
     if action == "clear_daily_log":
         totals = day_data.get("daily_totals") or {}
-        meal_names = [f"{m.get('meal_name')} ({m.get('meal_id')})" for m in meals]
+        meal_names = [
+            f"{info['meal_name']} ({info['totals']['calories']} kcal, {info['meal_id']})"
+            for m in meals
+            for info in [_extract_meal_info(m)]
+        ]
         human_desc = (
             f"Clear ALL {len(meals)} logged meal(s) from {date_str} "
             f"(total {totals.get('calories', 0)} kcal)?"
@@ -354,7 +488,7 @@ def _build_confirmation_details(
         return {
             "action": action,
             "args": args,
-            "description": desc or human_desc,
+            "description": human_desc,
             "target_preview": {
                 "date": date_str,
                 "meals_count": len(meals),
@@ -387,7 +521,7 @@ def create_app(
     list_models = model_discovery_fn or discover_available_models
     active_upload_dir = upload_dir or DEFAULT_UPLOAD_DIR
 
-    vision_sandbox = VisualSandbox()
+    vision_sandbox = PersistentWebSandbox()
     jobs_lock = threading.Lock()
     jobs: Dict[str, Dict[str, Any]] = {}
 
