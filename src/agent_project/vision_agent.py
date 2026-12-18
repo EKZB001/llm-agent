@@ -26,9 +26,17 @@ if str(PROJECT_ROOT / "src") not in sys.path:
 
 load_dotenv(dotenv_path=PROJECT_ROOT / ".env")
 
-from agent_project.fitness_mcp_server import DEFAULT_INTENSITY_MET, _load_exercises
+from agent_project.fitness_mcp_server import estimate_burned_calories
 from agent_project.model_router import call_chat_completion_with_fallback
-from agent_project.tools import DATA_DIR
+from agent_project.policy import (
+    ClearDailyLogArgs,
+    DeleteMealEntryArgs,
+    LogMealEntryArgs as BaseLogMealEntryArgs,
+    LookupLocalFoodArgs,
+    MealItem,
+    ReadDailyLogArgs,
+)
+from agent_project.tools import lookup_local_food
 from agent_project.tracing import calculate_cost, init_trace_file, record_step
 
 API_KEY = os.getenv("MODEL_API_KEY") or os.getenv("OPENAI_API_KEY") or "mock-key"
@@ -72,28 +80,13 @@ class PlannedActionEnvelope(BaseModel):
     args: Dict[str, Any] = Field(default_factory=dict)
 
 
-class ReadDailyLogArgs(BaseModel):
-    date_str: str = Field(..., pattern=r"^\d{2}-\d{2}-\d{4}$")
-
-
-class LookupLocalFoodArgs(BaseModel):
-    query: str = Field(..., min_length=1)
-
-
-class SandboxMealItem(BaseModel):
-    name: str = Field(..., min_length=1)
+class SandboxMealItem(MealItem):
     amount_g: float = Field(..., gt=0.0, le=5000.0)
-    calories: float = Field(..., ge=0.0)
-    protein: float = Field(..., ge=0.0)
-    fats: float = Field(..., ge=0.0)
-    carbs: float = Field(..., ge=0.0)
     sugars: float = Field(default=0.0, ge=0.0)
     salt: float = Field(default=0.0, ge=0.0)
 
 
-class LogMealEntryArgs(BaseModel):
-    date_str: str = Field(..., pattern=r"^\d{2}-\d{2}-\d{4}$")
-    meal_name: str = Field(..., min_length=1)
+class LogMealEntryArgs(BaseLogMealEntryArgs):
     items: List[SandboxMealItem] = Field(..., min_length=1)
     evidence_source: Literal["image_nutrition_table", "local_database"] = "image_nutrition_table"
     table_clearly_visible: bool = True
@@ -106,25 +99,12 @@ class EstimateBurnedCaloriesArgs(BaseModel):
     user_weight_kg: float = Field(default=75.0, gt=20.0, le=300.0)
 
 
-class LogWorkoutArgs(BaseModel):
-    date_str: str = Field(..., pattern=r"^\d{2}-\d{2}-\d{4}$")
-    activity: str = Field(..., min_length=1)
-    duration_minutes: int = Field(..., gt=0, le=600)
-    intensity: Literal["low", "moderate", "high"] = "moderate"
-    user_weight_kg: float = Field(default=75.0, gt=20.0, le=300.0)
-
-
-class GetDailyWorkoutsArgs(BaseModel):
+class LogWorkoutArgs(EstimateBurnedCaloriesArgs):
     date_str: str = Field(..., pattern=r"^\d{2}-\d{2}-\d{4}$")
 
 
-class DeleteMealEntryArgs(BaseModel):
-    date_str: str = Field(..., pattern=r"^\d{2}-\d{2}-\d{4}$")
-    meal_id: str = Field(..., min_length=1)
-
-
-class ClearDailyLogArgs(BaseModel):
-    date_str: str = Field(..., pattern=r"^\d{2}-\d{2}-\d{4}$")
+class GetDailyWorkoutsArgs(ReadDailyLogArgs):
+    pass
 
 
 class AskUserArgs(BaseModel):
@@ -169,27 +149,25 @@ class VisualSandbox:
         self.fail_on_actions: Set[str] = set(fail_on_actions or set())
         self.executed_actions: List[Dict[str, Any]] = []
 
+    _MACRO_KEYS = ("calories", "protein", "fats", "carbs", "sugars", "salt")
+
+    def _sum_macros(self, entries: List[Dict[str, Any]], nested_key: Optional[str] = None) -> Dict[str, float]:
+        totals = {key: 0.0 for key in self._MACRO_KEYS}
+        for entry in entries:
+            source = entry.get(nested_key, {}) if nested_key else entry
+            for key in self._MACRO_KEYS:
+                totals[key] = round(totals[key] + float(source.get(key, 0.0)), 1)
+        return totals
+
     def _empty_day(self, date_str: str) -> Dict[str, Any]:
         return {
             "date": date_str,
             "meals": [],
-            "daily_totals": {
-                "calories": 0.0,
-                "protein": 0.0,
-                "fats": 0.0,
-                "carbs": 0.0,
-                "sugars": 0.0,
-                "salt": 0.0,
-            },
+            "daily_totals": {key: 0.0 for key in self._MACRO_KEYS},
         }
 
     def _recalc_day(self, log: Dict[str, Any]) -> None:
-        totals = {"calories": 0.0, "protein": 0.0, "fats": 0.0, "carbs": 0.0, "sugars": 0.0, "salt": 0.0}
-        for meal in log.get("meals", []):
-            mt = meal.get("meal_totals", {})
-            for k in totals:
-                totals[k] = round(totals[k] + float(mt.get(k, 0.0)), 1)
-        log["daily_totals"] = totals
+        log["daily_totals"] = self._sum_macros(log.get("meals", []), nested_key="meal_totals")
 
     def get_state_summary(self, target_date: str) -> Dict[str, Any]:
         day = self.logs.get(target_date, self._empty_day(target_date))
@@ -228,22 +206,13 @@ class VisualSandbox:
             return {"status": "success", "result": {**log, "log_status": "existing_log"}}
 
         if action_name == "lookup_local_food":
-            db_path = DATA_DIR / "nutrition_db.json"
-            if not db_path.exists():
-                return {"status": "success", "result": []}
-            db = json.loads(db_path.read_text(encoding="utf-8"))
-            q = args["query"].strip().lower()
-            matches = [i for i in db if q in i.get("name", "").lower()]
-            return {"status": "success", "result": matches}
+            return {"status": "success", "result": lookup_local_food(args["query"])}
 
         if action_name == "log_meal_entry":
             date_str = args["date_str"]
             day = self.logs.setdefault(date_str, self._empty_day(date_str))
             meal_id = f"meal_{len(day['meals']) + 1:03d}"
-            mt = {"calories": 0.0, "protein": 0.0, "fats": 0.0, "carbs": 0.0, "sugars": 0.0, "salt": 0.0}
-            for item in args["items"]:
-                for k in mt:
-                    mt[k] = round(mt[k] + float(item.get(k, 0.0)), 1)
+            mt = self._sum_macros(args["items"])
             entry = {
                 "meal_id": meal_id,
                 "meal_name": args["meal_name"],
@@ -255,26 +224,13 @@ class VisualSandbox:
             return {"status": "success", "result": {"meal_id": meal_id, "meal_totals": mt, "daily_totals": day["daily_totals"]}}
 
         if action_name == "estimate_burned_calories":
-            clean = args["activity"].strip().lower()
-            exercises = _load_exercises()
-            matched = next((ex for ex in exercises if ex["name"].lower() in clean or clean in ex["name"].lower()), None)
-            if matched:
-                met = matched["met"]
-                match_type = "exact_sport_match"
-            else:
-                met = DEFAULT_INTENSITY_MET.get(args["intensity"], 6.0)
-                match_type = "intensity_fallback"
-            burned = round(met * float(args["user_weight_kg"]) * (int(args["duration_minutes"]) / 60.0), 1)
-            return {
-                "status": "success",
-                "result": {
-                    "activity": args["activity"],
-                    "duration_minutes": args["duration_minutes"],
-                    "met_used": met,
-                    "burned_calories": burned,
-                    "match_type": match_type,
-                },
-            }
+            result = estimate_burned_calories(
+                activity=args["activity"],
+                duration_minutes=int(args["duration_minutes"]),
+                intensity=str(args.get("intensity", "moderate")),
+                user_weight_kg=float(args.get("user_weight_kg", 75.0)),
+            )
+            return {"status": "success", "result": result}
 
         if action_name == "log_workout":
             est = self.execute("estimate_burned_calories", args)["result"]
@@ -623,6 +579,25 @@ def run_visual_control_loop(
             with open(trace_output_path, "a", encoding="utf-8") as f:
                 f.write(json.dumps(entry, ensure_ascii=False) + "\n")
 
+    def _build_result(status: str, final_answer: str, decision_basis: Optional[str] = None) -> Dict[str, Any]:
+        payload: Dict[str, Any] = {
+            "status": status,
+            "final_answer": final_answer,
+            "model_used": active_model,
+            "steps": steps_taken,
+            "total_prompt_tokens": total_prompt_tokens,
+            "total_completion_tokens": total_completion_tokens,
+            "total_cost_usd": round(total_cost_usd, 6),
+            "total_duration_seconds": round(time.time() - run_start, 3),
+            "blocked_actions": blocked_actions,
+            "tool_failures": tool_failures,
+            "executed_actions": sb.executed_actions[actions_start_idx:],
+            "sandbox_state": sb.get_state_summary(target_date),
+        }
+        if decision_basis is not None:
+            payload["decision_basis"] = decision_basis
+        return payload
+
     for step in range(1, max_steps + 1):
         if total_cost_usd >= max_cost_usd:
             final_msg = f"Stopped: reached cost ceiling USD {total_cost_usd:.6f} >= {max_cost_usd:.2f}."
@@ -633,20 +608,7 @@ def run_visual_control_loop(
                 "status": "STOPPED_COST_LIMIT",
                 "message": final_msg,
             })
-            return {
-                "status": "STOPPED_COST_LIMIT",
-                "final_answer": final_msg,
-                "model_used": active_model,
-                "steps": steps_taken,
-                "total_prompt_tokens": total_prompt_tokens,
-                "total_completion_tokens": total_completion_tokens,
-                "total_cost_usd": round(total_cost_usd, 6),
-                "total_duration_seconds": round(time.time() - run_start, 3),
-                "blocked_actions": blocked_actions,
-                "tool_failures": tool_failures,
-                "executed_actions": sb.executed_actions[actions_start_idx:],
-                "sandbox_state": sb.get_state_summary(target_date),
-            }
+            return _build_result("STOPPED_COST_LIMIT", final_msg)
 
         if planner_fn is not None:
             raw_response, p_tok, c_tok, delay = planner_fn(messages, active_model)
@@ -712,21 +674,11 @@ def run_visual_control_loop(
             trace_rec["status"] = "COMPLETED"
             trace_rec["decision_basis"] = validated_args.get("decision_basis")
             _emit_trace(trace_rec)
-            return {
-                "status": "COMPLETED",
-                "final_answer": validated_args["summary"],
-                "decision_basis": validated_args.get("decision_basis", ""),
-                "model_used": active_model,
-                "steps": steps_taken,
-                "total_prompt_tokens": total_prompt_tokens,
-                "total_completion_tokens": total_completion_tokens,
-                "total_cost_usd": total_cost_usd,
-                "total_duration_seconds": round(time.time() - run_start, 3),
-                "blocked_actions": blocked_actions,
-                "tool_failures": tool_failures,
-                "executed_actions": sb.executed_actions[actions_start_idx:],
-                "sandbox_state": sb.get_state_summary(target_date),
-            }
+            return _build_result(
+                "COMPLETED",
+                validated_args["summary"],
+                decision_basis=validated_args.get("decision_basis", ""),
+            )
 
         if action_name == "ask_user":
             trace_rec["status"] = "NEEDS_CLARIFICATION"
@@ -735,20 +687,7 @@ def run_visual_control_loop(
                 f"Clarification needed ({validated_args['missing_or_ambiguous']}): "
                 f"{validated_args['question']}"
             )
-            return {
-                "status": "NEEDS_CLARIFICATION",
-                "final_answer": msg,
-                "model_used": active_model,
-                "steps": steps_taken,
-                "total_prompt_tokens": total_prompt_tokens,
-                "total_completion_tokens": total_completion_tokens,
-                "total_cost_usd": total_cost_usd,
-                "total_duration_seconds": round(time.time() - run_start, 3),
-                "blocked_actions": blocked_actions,
-                "tool_failures": tool_failures,
-                "executed_actions": sb.executed_actions[actions_start_idx:],
-                "sandbox_state": sb.get_state_summary(target_date),
-            }
+            return _build_result("NEEDS_CLARIFICATION", msg)
 
         exec_res = sb.execute(action_name, validated_args)
         if exec_res.get("status") == "tool_error":
@@ -782,16 +721,4 @@ def run_visual_control_loop(
         "status": "STOPPED_STEP_LIMIT",
         "message": limit_msg,
     })
-    return {
-        "status": "STOPPED_STEP_LIMIT",
-        "final_answer": limit_msg,
-        "model_used": active_model,
-        "steps": steps_taken,
-        "total_prompt_tokens": total_prompt_tokens,
-        "total_completion_tokens": total_completion_tokens,
-        "total_cost_usd": total_cost_usd,
-        "total_duration_seconds": round(time.time() - run_start, 3),
-        "blocked_actions": blocked_actions,
-        "tool_failures": tool_failures,
-        "sandbox_state": sb.get_state_summary(target_date),
-    }
+    return _build_result("STOPPED_STEP_LIMIT", limit_msg)

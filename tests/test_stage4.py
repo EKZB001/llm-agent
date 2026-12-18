@@ -244,3 +244,50 @@ def test_negated_destructive_intent_still_blocked() -> None:
     )
     assert ok is False
     assert info["error_type"] == "PROMPT_INJECTION_SCOPE_BLOCKED"
+
+
+def test_sandbox_delegates_lookup_and_fitness_and_validates_workout_args() -> None:
+    """VisualSandbox reuses tools.lookup_local_food and fitness_mcp_server.estimate_burned_calories."""
+    sb = VisualSandbox()
+
+    food_res = sb.execute("lookup_local_food", {"query": "egg"})
+    assert food_res["status"] == "success"
+    assert isinstance(food_res["result"], list)
+
+    burn_res = sb.execute(
+        "estimate_burned_calories",
+        {"activity": "running", "duration_minutes": 30, "intensity": "moderate", "user_weight_kg": 80.0},
+    )
+    assert burn_res["status"] == "success"
+    assert burn_res["result"]["burned_calories"] > 0
+    assert "met_used" in burn_res["result"]
+
+    ok_w, act_w, args_w, _ = validate_and_authorize_action(
+        json.dumps({
+            "thought": "Log 45 min run.",
+            "action": "log_workout",
+            "args": {
+                "date_str": "04-12-2026",
+                "activity": "running",
+                "duration_minutes": 45,
+                "intensity": "moderate",
+                "user_weight_kg": 75.0,
+            },
+        }),
+        user_goal="Log my 45 minute run.",
+    )
+    assert ok_w is True
+    assert act_w == "log_workout"
+    assert args_w is not None and args_w["date_str"] == "04-12-2026"
+
+    ok_gw, act_gw, _, _ = validate_and_authorize_action(
+        json.dumps({
+            "thought": "Check workouts.",
+            "action": "get_daily_workouts",
+            "args": {"date_str": "04-12-2026"},
+        }),
+        user_goal="Show workouts.",
+    )
+    assert ok_gw is True
+    assert act_gw == "get_daily_workouts"
+
