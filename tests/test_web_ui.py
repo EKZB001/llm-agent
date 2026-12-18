@@ -428,3 +428,97 @@ def test_web_ui_session_memory_and_vision_followup_without_image(tmp_path: Path)
     )
     assert r3.status_code == 200
     assert captured_history[1] == []
+
+
+def test_default_chat_runner_executes_meal_and_fitness_mcp_without_policy_blocks(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Default Web UI chat runner must expose Fitness MCP tools so workouts log with 0 policy blocks."""
+    import json
+
+    monkeypatch.setattr("agent_project.tools.LOGS_DIR", tmp_path / "logs")
+    monkeypatch.setattr("agent_project.fitness_mcp_server.WORKOUTS_FILE", tmp_path / "workouts.json")
+    monkeypatch.setattr("agent_project.tracing.TRACES_DIR", tmp_path / "traces")
+    monkeypatch.setattr("agent_project.tracing.TRACE_FILE", tmp_path / "traces" / "trace.jsonl")
+
+    step_idx = {"i": 0}
+    seen_tool_names: List[str] = []
+
+    def _mock_create(**kwargs: Any) -> Any:
+        if not seen_tool_names and kwargs.get("tools"):
+            seen_tool_names.extend(t["function"]["name"] for t in kwargs["tools"])
+        i = step_idx["i"]
+        step_idx["i"] += 1
+        if i == 0:
+            return SimpleNamespace(
+                choices=[
+                    SimpleNamespace(
+                        message=SimpleNamespace(
+                            content=None,
+                            tool_calls=[
+                                SimpleNamespace(
+                                    id="c1",
+                                    function=SimpleNamespace(
+                                        name="log_meal_entry",
+                                        arguments=json.dumps({
+                                            "date_str": "18-12-2026",
+                                            "meal_name": "Chicken",
+                                            "items": [{"name": "chicken breast", "amount_g": 200, "calories": 330.0, "protein": 62.0, "fats": 7.2, "carbs": 0.0}],
+                                        }),
+                                    ),
+                                ),
+                                SimpleNamespace(
+                                    id="c2",
+                                    function=SimpleNamespace(
+                                        name="log_workout",
+                                        arguments=json.dumps({
+                                            "date_str": "18-12-2026",
+                                            "activity": "running",
+                                            "duration_minutes": 45,
+                                            "intensity": "moderate",
+                                            "user_weight_kg": 75.0,
+                                        }),
+                                    ),
+                                ),
+                            ],
+                        )
+                    )
+                ],
+                usage=SimpleNamespace(prompt_tokens=40, completion_tokens=15),
+            )
+        return SimpleNamespace(
+            choices=[SimpleNamespace(message=SimpleNamespace(content="Logged 330 kcal meal and 562.5 kcal run.", tool_calls=None))],
+            usage=SimpleNamespace(prompt_tokens=45, completion_tokens=12),
+        )
+
+    class _FakeOpenAI:
+        def __init__(self, **_kwargs: Any) -> None:
+            self.chat = SimpleNamespace(completions=SimpleNamespace(create=_mock_create))
+
+    monkeypatch.setattr("agent_project.agent.OpenAI", _FakeOpenAI)
+
+    app = create_app(upload_dir=tmp_path / "uploads")
+    client = TestClient(app)
+
+    resp = client.post(
+        "/api/chat",
+        data={
+            "message": "I ate 200g of chicken breast and ran 45 minutes.",
+            "mode": "chat",
+            "model": "gemini-3.5-flash-lite",
+            "date_str": "18-12-2026",
+        },
+    )
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["status"] == "COMPLETED"
+    assert data["blocked_actions"] == []
+    assert "log_workout" in seen_tool_names
+    assert "estimate_burned_calories" in seen_tool_names
+
+    state = client.get("/api/state", params={"date_str": "18-12-2026"}).json()
+    assert state["combined_intake_kcal"] == 330.0
+    assert state["combined_burned_kcal"] == 562.5
+    assert state["combined_net_kcal"] == -232.5
+

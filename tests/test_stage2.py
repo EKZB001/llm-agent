@@ -7,7 +7,7 @@ import anyio
 import pytest
 
 from agent_project.fitness_mcp_server import mcp as fitness_mcp
-from agent_project.mcp_client import MCPClientHub
+from agent_project.mcp_client import MCPClientHub, create_hybrid_mcp_hub
 from agent_project.mcp_server import mcp as nutrition_mcp, set_mcp_confirm_handler
 from agent_project.policy import (
     ToolCategory,
@@ -241,5 +241,55 @@ def test_mcp_client_hub_orchestration() -> None:
         res = await hub.call_tool("estimate_burned_calories", '{"activity": "cycling", "duration_minutes": 60}')
         assert res["status"] == "success"
         assert res["result"]["burned_calories"] > 0
+
+    anyio.run(run)
+
+
+def test_hybrid_mcp_hub_exposes_all_policy_and_fitness_tools(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Hybrid hub exposes all 8 food/log policy tools plus all 3 Fitness MCP tools without duplicates."""
+    monkeypatch.setattr("agent_project.tools.LOGS_DIR", tmp_path / "logs")
+    monkeypatch.setattr("agent_project.fitness_mcp_server.WORKOUTS_FILE", tmp_path / "workouts.json")
+
+    async def run():
+        hub = create_hybrid_mcp_hub()
+        tools = await hub.initialize_tools()
+        names = [t["function"]["name"] for t in tools]
+        assert len(names) == len(set(names))
+        for expected in (
+            "read_daily_log",
+            "lookup_local_food",
+            "query_open_food_facts",
+            "cache_food_item",
+            "log_meal_entry",
+            "save_daily_log",
+            "delete_meal_entry",
+            "clear_daily_log",
+            "estimate_burned_calories",
+            "log_workout",
+            "get_daily_workouts",
+        ):
+            assert expected in names
+
+        w_res = await hub.call_tool(
+            "log_workout",
+            json.dumps({"date_str": "18-12-2026", "activity": "running", "duration_minutes": 45, "user_weight_kg": 75.0}),
+        )
+        assert w_res["status"] == "success"
+        assert w_res["result"]["workout_entry"]["burned_calories"] == 562.5
+
+        logged = log_meal_entry(
+            date_str="18-12-2026",
+            meal_name="Chicken",
+            items=[{"name": "chicken breast", "amount_g": 200, "calories": 330.0, "protein": 62.0, "fats": 7.2, "carbs": 0.0}],
+        )
+        deny_del = await hub.call_tool(
+            "delete_meal_entry",
+            json.dumps({"date_str": "18-12-2026", "meal_id": logged["meal_id"]}),
+            confirm_handler=lambda _t, _a: False,
+        )
+        assert deny_del["status"] == "confirmation_denied"
 
     anyio.run(run)

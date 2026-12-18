@@ -29,6 +29,7 @@ load_dotenv(dotenv_path=PROJECT_ROOT / ".env")
 from agent_project.agent import run_agent_loop
 from agent_project.demo_e2e import BACKUP_TRACE_PATH, replay_backup_demo
 from agent_project.graph_agent import run_rag_graph
+from agent_project.mcp_client import create_hybrid_mcp_hub
 from agent_project.model_router import discover_available_models, get_default_model
 from agent_project.rag_index import LocalRAGIndex, build_or_load_index
 from agent_project.vision_agent import VisualSandbox, run_visual_control_loop
@@ -77,6 +78,7 @@ def _default_chat_runner(
     answer = run_agent_loop(
         user_query=message,
         confirm_handler=confirm_handler,
+        hub=create_hybrid_mcp_hub(),
         model_name=model_name,
         auto_fallback=auto_fallback,
         metadata_out=meta,

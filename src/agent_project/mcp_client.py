@@ -27,10 +27,11 @@ MCP_TO_POLICY_NAME: Dict[str, str] = {
 class MCPClientHub:
     """Manages connections to multiple MCP servers and aggregates their tools."""
 
-    def __init__(self) -> None:
+    def __init__(self, include_policy_tools: bool = False) -> None:
         self._servers: Dict[str, Any] = {}
         self._tool_to_server: Dict[str, str] = {}
         self._openai_tools: List[Dict[str, Any]] = []
+        self._include_policy_tools = include_policy_tools
 
     def register_server(self, name: str, server: MCPServer | StdioServerParameters) -> None:
         """Register an MCP server instance or subprocess specification."""
@@ -47,6 +48,15 @@ class MCPClientHub:
                 for tool in res.tools:
                     self._tool_to_server[tool.name] = srv_name
                     self._openai_tools.append(self._convert_mcp_to_openai(tool))
+
+        if self._include_policy_tools:
+            from agent_project.tools import TOOL_DEFINITIONS
+
+            seen = {tool_def["function"]["name"] for tool_def in self._openai_tools}
+            for tool_def in TOOL_DEFINITIONS:
+                if tool_def["function"]["name"] not in seen:
+                    self._openai_tools.append(tool_def)
+                    seen.add(tool_def["function"]["name"])
 
         return self._openai_tools
 
@@ -128,5 +138,14 @@ def create_default_mcp_hub() -> MCPClientHub:
 
     hub = MCPClientHub()
     hub.register_server("nutrition", nutrition_server)
+    hub.register_server("fitness", fitness_server)
+    return hub
+
+
+def create_hybrid_mcp_hub() -> MCPClientHub:
+    """Create a Hub combining all policy-guarded food tools with the Fitness MCP server."""
+    from agent_project.fitness_mcp_server import mcp as fitness_server
+
+    hub = MCPClientHub(include_policy_tools=True)
     hub.register_server("fitness", fitness_server)
     return hub

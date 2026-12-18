@@ -300,7 +300,9 @@ if __name__ == "__main__":
         else:
             prompt = "I ate 200g of chicken breast and 150g of natural skyr. Check my daily log and report the totals."
 
-    result = run_agent_loop(prompt)
+    from agent_project.mcp_client import create_hybrid_mcp_hub
+
+    result = run_agent_loop(prompt, hub=create_hybrid_mcp_hub())
     print("\n" + "=" * 50)
     print("FINAL RESPONSE FOR USER:\n")
     print(result)
