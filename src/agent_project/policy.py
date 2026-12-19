@@ -36,6 +36,7 @@ TOOL_POLICY_MAP: Dict[str, ToolCategory] = {
     # Sensitive (requires human confirmation)
     "save_daily_log": ToolCategory.SENSITIVE,
     "delete_meal_entry": ToolCategory.SENSITIVE,
+    "delete_cached_food": ToolCategory.SENSITIVE,
     "clear_daily_log": ToolCategory.SENSITIVE,
 }
 
@@ -140,6 +141,10 @@ class DeleteMealEntryArgs(BaseModel):
     meal_id: str = Field(..., min_length=1)
 
 
+class DeleteCachedFoodArgs(BaseModel):
+    food_id_or_name: str = Field(..., min_length=1)
+
+
 class ClearDailyLogArgs(BaseModel):
     date_str: DateStr
 
@@ -167,6 +172,7 @@ ARGUMENT_VALIDATORS: Dict[str, type[BaseModel]] = {
     "log_meal_entry": LogMealEntryArgs,
     "save_daily_log": SaveDailyLogArgs,
     "delete_meal_entry": DeleteMealEntryArgs,
+    "delete_cached_food": DeleteCachedFoodArgs,
     "clear_daily_log": ClearDailyLogArgs,
 }
 

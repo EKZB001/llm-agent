@@ -15,6 +15,7 @@ from agent_project.tools import (
     clear_daily_log,
     delete_meal_entry,
     log_meal_entry,
+    lookup_local_food,
     read_daily_log,
 )
 from agent_project.vision_agent import VisualSandbox
@@ -358,6 +359,46 @@ def build_confirmation_details(
                 "meals_on_date": existing_names,
             }
         return {"action": action, "args": args, "description": human_desc, "target_preview": preview}
+
+    if action == "delete_cached_food":
+        target = str(args.get("food_id_or_name") or "").strip()
+        all_items = lookup_local_food("")
+        match = next((it for it in all_items if str(it.get("id", "")) == target), None)
+        if not match:
+            exact_matches = [
+                it for it in all_items if str(it.get("name", "")).strip().lower() == target.lower()
+            ]
+            if len(exact_matches) == 1:
+                match = exact_matches[0]
+        if match:
+            human_desc = (
+                f"Delete cached food '{match.get('name')}' ({match.get('id')}) "
+                f"from local database?\n"
+                f"Per {match.get('unit', '100g')}: {match.get('calories', 0)} kcal, "
+                f"{match.get('protein', 0)}g P, {match.get('fats', 0)}g F, {match.get('carbs', 0)}g C."
+            )
+            return {
+                "action": action,
+                "args": args,
+                "description": human_desc,
+                "target_preview": {
+                    "exists_in_db": True,
+                    "item": match,
+                },
+            }
+        return {
+            "action": action,
+            "args": args,
+            "description": (
+                f"Delete cached food '{target}' from local database? "
+                f"(Note: No exact match currently found in {len(all_items)} database item(s).)"
+            ),
+            "target_preview": {
+                "exists_in_db": False,
+                "food_id_or_name": target,
+                "database_items_count": len(all_items),
+            },
+        }
 
     if action == "clear_daily_log":
         totals = day_data.get("daily_totals") or {}

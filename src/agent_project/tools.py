@@ -3,7 +3,7 @@
 Categorized into three distinct architectural kinds:
 - Read-only: lookup_local_food, read_daily_log, query_open_food_facts
 - Reversible write: log_meal_entry, cache_food_item, save_daily_log
-- Sensitive: delete_meal_entry, clear_daily_log
+- Sensitive: delete_meal_entry, delete_cached_food, clear_daily_log, save_daily_log
 """
 
 from __future__ import annotations
@@ -391,6 +391,57 @@ def delete_meal_entry(date_str: str, meal_id: str) -> Dict[str, Any]:
         }
 
 
+def delete_cached_food(food_id_or_name: str) -> Dict[str, Any]:
+    """Permanently delete a cached food product from data/nutrition_db.json by exact ID or exact name.
+    Requires explicit human confirmation before invocation.
+    """
+    with _FILE_LOCK:
+        filepath = DATA_DIR / "nutrition_db.json"
+        if not filepath.exists():
+            return {
+                "status": "error",
+                "message": "Local nutrition database does not exist.",
+            }
+
+        with open(filepath, "r", encoding="utf-8") as f:
+            db: List[Dict[str, Any]] = json.load(f)
+
+        target = food_id_or_name.strip()
+        matching_item = next((it for it in db if str(it.get("id", "")) == target), None)
+        if not matching_item:
+            exact_name_matches = [
+                it for it in db if str(it.get("name", "")).strip().lower() == target.lower()
+            ]
+            if len(exact_name_matches) == 1:
+                matching_item = exact_name_matches[0]
+            elif len(exact_name_matches) > 1:
+                return {
+                    "status": "ambiguous",
+                    "message": (
+                        f"Multiple cached products match exact name '{target}'. "
+                        "Specify the unique product id instead."
+                    ),
+                    "matching_ids": [it.get("id") for it in exact_name_matches],
+                }
+
+        if not matching_item:
+            return {
+                "status": "not_found",
+                "message": (
+                    f"Product '{food_id_or_name}' was not found in the local nutrition database."
+                ),
+            }
+
+        db.remove(matching_item)
+        _atomic_write_json(filepath, db)
+
+        return {
+            "status": "success",
+            "deleted_item": matching_item,
+            "remaining_items_count": len(db),
+        }
+
+
 def clear_daily_log(date_str: str) -> Dict[str, Any]:
     """Wipe out all meals and workouts and reset cumulative totals to 0 for a given date.
     High-impact sensitive operation requiring explicit confirmation.
@@ -614,6 +665,24 @@ TOOL_DEFINITIONS = [
     {
         "type": "function",
         "function": {
+            "name": "delete_cached_food",
+            "description": "Permanently delete a cached food item from the local nutrition database (nutrition_db.json) by exact product id (e.g., 'prod_010') or exact product name (SENSITIVE - requires human confirmation). Use ONLY when the user explicitly asks to delete from the database/cache; for removing an eaten meal from today's log, use delete_meal_entry instead.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "food_id_or_name": {
+                        "type": "string",
+                        "description": "Exact product id (e.g., 'prod_010') or exact name in nutrition_db.json.",
+                    }
+                },
+                "required": ["food_id_or_name"],
+                "additionalProperties": False,
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
             "name": "clear_daily_log",
             "description": "Clear all meal records and logged workouts and reset daily totals to 0 for a given date (SENSITIVE - requires human confirmation).",
             "parameters": {
@@ -639,5 +708,6 @@ TOOL_REGISTRY = {
     "log_meal_entry": log_meal_entry,
     "save_daily_log": save_daily_log,
     "delete_meal_entry": delete_meal_entry,
+    "delete_cached_food": delete_cached_food,
     "clear_daily_log": clear_daily_log,
 }

@@ -611,3 +611,78 @@ def test_clear_daily_log_preview_and_snapshot_reset_to_zero(
     assert snap["combined_meals_count"] == 0
     assert snap["combined_workouts_count"] == 0
 
+
+def test_delete_cached_food_preview_and_session_digest_records_cached_id(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Confirmation preview shows cached food details and session digest remembers cached IDs."""
+    from agent_project.tools import cache_food_item
+
+    monkeypatch.setattr("agent_project.tools.DATA_DIR", tmp_path)
+    cache_food_item({
+        "name": "Chocolate Package",
+        "unit": "100g",
+        "calories": 463.0,
+        "protein": 7.7,
+        "fats": 29.0,
+        "carbs": 45.6,
+    })
+
+    sb = PersistentWebSandbox()
+    preview = _build_confirmation_details(
+        action="delete_cached_food",
+        args={"food_id_or_name": "prod_001"},
+        desc="",
+        resolved_mode="chat",
+        vision_sandbox=sb,
+    )
+    assert preview["target_preview"]["exists_in_db"] is True
+    assert "chocolate package" in preview["description"]
+    assert "463.0 kcal" in preview["description"]
+
+    missing = _build_confirmation_details(
+        action="delete_cached_food",
+        args={"food_id_or_name": "brownie"},
+        desc="",
+        resolved_mode="chat",
+        vision_sandbox=sb,
+    )
+    assert missing["target_preview"]["exists_in_db"] is False
+
+    seen_history: List[List[Dict[str, str]]] = []
+
+    def mock_chat(**kwargs: Any) -> Dict[str, Any]:
+        seen_history.append(list(kwargs.get("conversation_history") or []))
+        return {
+            "answer": "Logged entire 200g package.",
+            "status": "COMPLETED",
+            "mode_used": "chat",
+            "model_used": kwargs["model_name"],
+            "steps": 2,
+            "prompt_tokens": 50,
+            "completion_tokens": 20,
+            "cost_usd": 0.00001,
+            "tool_executions": [
+                {
+                    "tool_name": "cache_food_item",
+                    "output": {
+                        "status": "success",
+                        "result": {
+                            "status": "success",
+                            "cached_item": {"id": "prod_010", "name": "chocolate package"},
+                        },
+                    },
+                }
+            ],
+            "blocked_actions": [],
+            "citations": [],
+        }
+
+    app = create_app(chat_runner=mock_chat, upload_dir=tmp_path / "uploads")
+    client = TestClient(app)
+    client.post("/api/chat", data={"session_id": "s-cache", "message": "whole package", "mode": "chat"})
+    client.post("/api/chat", data={"session_id": "s-cache", "message": "delete it from db", "mode": "chat"})
+    assert len(seen_history[1]) == 2
+    assert '[Cached DB item: prod_010 "chocolate package"]' in seen_history[1][1]["content"]
+

@@ -421,3 +421,54 @@ def test_clear_daily_log_resets_meals_and_workouts_for_target_date_only(
     assert get_daily_workouts(target_date)["workouts_count"] == 0
     assert get_daily_workouts(target_date)["total_burned_calories"] == 0.0
     assert get_daily_workouts(other_date)["workouts_count"] == 1
+
+
+def test_delete_cached_food_policy_gate_and_exact_matching(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """delete_cached_food must be SENSITIVE, block on denial, reject substrings, and delete exact ID/name."""
+    from agent_project.tools import cache_food_item, lookup_local_food
+
+    monkeypatch.setattr("agent_project.tools.DATA_DIR", tmp_path)
+    assert get_tool_category("delete_cached_food") == ToolCategory.SENSITIVE
+
+    cache_food_item({
+        "name": "Chocolate Package",
+        "unit": "100g",
+        "calories": 463.0,
+        "protein": 7.7,
+        "fats": 29.0,
+        "carbs": 45.6,
+        "sugars": 34.4,
+        "salt": 0.19,
+    })
+
+    # Denied confirmation keeps item
+    denied = execute_tool_with_policy(
+        "delete_cached_food",
+        json.dumps({"food_id_or_name": "prod_001"}),
+        confirm_handler=lambda _t, _a: False,
+    )
+    assert denied["status"] == "confirmation_denied"
+    assert len(lookup_local_food("chocolate")) == 1
+
+    # Partial substring refused
+    partial = execute_tool_with_policy(
+        "delete_cached_food",
+        json.dumps({"food_id_or_name": "choc"}),
+        confirm_handler=lambda _t, _a: True,
+    )
+    assert partial["status"] == "success"
+    assert partial["result"]["status"] == "not_found"
+    assert len(lookup_local_food("chocolate")) == 1
+
+    # Exact ID approved removes item
+    deleted = execute_tool_with_policy(
+        "delete_cached_food",
+        json.dumps({"food_id_or_name": "prod_001"}),
+        confirm_handler=lambda _t, _a: True,
+    )
+    assert deleted["status"] == "success"
+    assert deleted["result"]["status"] == "success"
+    assert lookup_local_food("chocolate") == []

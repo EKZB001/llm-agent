@@ -350,15 +350,34 @@ def create_app(
         def _record_session_digest(out: Dict[str, Any]) -> None:
             answer_text = str(out.get("answer") or "").strip()
             basis_text = str(out.get("decision_basis") or "").strip()
+            tool_notes: List[str] = []
+            for exec_rec in out.get("tool_executions") or []:
+                if not isinstance(exec_rec, dict):
+                    continue
+                t_name = exec_rec.get("tool_name")
+                t_out = exec_rec.get("output")
+                if not isinstance(t_out, dict) or t_out.get("status") != "success":
+                    continue
+                inner = t_out.get("result")
+                if not isinstance(inner, dict):
+                    continue
+                if t_name == "cache_food_item" and isinstance(inner.get("cached_item"), dict):
+                    ci = inner["cached_item"]
+                    tool_notes.append(f"[Cached DB item: {ci.get('id')} \"{ci.get('name')}\"]")
+                elif t_name == "log_meal_entry" and inner.get("meal_id"):
+                    meal = inner.get("logged_meal") or {}
+                    tool_notes.append(f"[Logged meal: {inner.get('meal_id')} \"{meal.get('name', '')}\"]")
+
+            notes_suffix = (" " + " ".join(tool_notes)) if tool_notes else ""
             digest = (
                 f"[Vision Label Digest] {answer_text} (Basis: {basis_text})"
                 if resolved_mode == "vision" and basis_text
-                else answer_text
+                else f"{answer_text}{notes_suffix}"
             )
             with sessions_lock:
                 hist = sessions.setdefault(session_id, [])
                 hist.append({"role": "user", "content": user_display_message[:500]})
-                hist.append({"role": "assistant", "content": digest[:700]})
+                hist.append({"role": "assistant", "content": digest[:850]})
                 if len(hist) > max_history_messages:
                     sessions[session_id] = hist[-max_history_messages:]
                 if len(sessions) > 40:

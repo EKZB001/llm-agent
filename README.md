@@ -220,7 +220,7 @@ flowchart TD
 | :--- | :--- | :--- | :--- |
 | **Read-Only** | `lookup_local_food`, `read_daily_log`, `query_open_food_facts`, `estimate_burned_calories` | Zero side effects | Name check + Pydantic argument type validation. |
 | **Reversible Write** | `log_meal_entry`, `cache_food_item`, `log_workout` | Modifies state reversibly | State validation, generates unique `meal_id`/`workout_id` allowing rollback. |
-| **Sensitive** | `save_daily_log`, `delete_meal_entry`, `clear_daily_log`, MCP `delete_meal` | High risk / Destructive | **Human-in-the-Loop Confirmation Gate**: Execution is blocked until user explicitly confirms (`[y/n]`). |
+| **Sensitive** | `save_daily_log`, `delete_meal_entry`, `delete_cached_food`, `clear_daily_log`, MCP `delete_meal` | High risk / Destructive | **Human-in-the-Loop Confirmation Gate**: Execution is blocked until user explicitly confirms (`[y/n]`). |
 
 ### Stage 2 Checkpoint Deliverables
 
@@ -230,7 +230,7 @@ flowchart TD
 | **Security Control Layer** | [`src/agent_project/policy.py`](src/agent_project/policy.py) validates names, arguments, and prompts confirmation. |
 | **Policy-Guarded MCP Server & Hub** | [`src/agent_project/mcp_server.py`](src/agent_project/mcp_server.py) and [`src/agent_project/mcp_client.py`](src/agent_project/mcp_client.py) route every MCP call through `execute_tool_with_policy`. |
 | **Secondary MCP Server (Fitness)** | [`src/agent_project/fitness_mcp_server.py`](src/agent_project/fitness_mcp_server.py) provides MET calorie calculations. |
-| **Deterministic Tests** | `14` tests in [`tests/test_stage2.py`](tests/test_stage2.py) verifying policy gates, `save_daily_log` sensitivity, exact-name deletion safety, `clear_daily_log` resetting meals and workouts, Fitness MET validation/matching, MCP direct `delete_meal` denial/approval, and hub orchestration. |
+| **Deterministic Tests** | `15` tests in [`tests/test_stage2.py`](tests/test_stage2.py) verifying policy gates, `save_daily_log` sensitivity, exact-name deletion safety, `delete_cached_food`, `clear_daily_log` resetting meals and workouts, Fitness MET validation/matching, MCP direct `delete_meal` denial/approval, and hub orchestration. |
 | **Stage 2 Traces** | [`traces/stage2_confirmation_denied.jsonl`](traces/stage2_confirmation_denied.jsonl), [`traces/stage2_confirmation_approved.jsonl`](traces/stage2_confirmation_approved.jsonl), [`traces/stage2_multi_mcp_run.jsonl`](traces/stage2_multi_mcp_run.jsonl). |
 
 ---
@@ -322,7 +322,7 @@ Full metrics, **3-run per-case averages**, **ambiguous worst run**, Before/After
 
 ### Quick Reproducible Commands
 ```bash
-# 1. Run full offline unit & safety test suite (Meetings 1-5 + Web UI: 62 tests)
+# 1. Run full offline unit & safety test suite (Meetings 1-5 + Web UI: 64 tests)
 python -m pytest
 
 # 2. Run Stage 5 unified E2E demo (live against API) or offline backup replay
