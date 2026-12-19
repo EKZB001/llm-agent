@@ -298,16 +298,17 @@ def discover_available_models(
                 )
                 known_ids.add(mid)
     else:
-        if not explicit_model_env and unique_live and default_id not in unique_live:
+        has_custom_non_gemini_default = explicit_model_env and not default_id.lower().startswith("gemini-")
+        if unique_live and default_id not in unique_live and not has_custom_non_gemini_default:
             default_id = unique_live[0]
         models = []
         known_ids = set()
-        if default_id and (explicit_model_env or not unique_live or default_id in unique_live):
+        if default_id and (has_custom_non_gemini_default or not unique_live or default_id in unique_live):
             models.append(
                 {
                     "id": default_id,
                     "label": default_id,
-                    "tier": "Configured Default",
+                    "tier": "Configured Default" if has_custom_non_gemini_default else "Provider Listed",
                     "description": "Active model on connected endpoint.",
                 }
             )

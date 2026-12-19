@@ -805,11 +805,11 @@ def test_web_clarification_flow_accept_and_custom_image_cleanup(tmp_path: Path) 
 
 
 def test_discover_available_models_local_endpoint_without_api_key(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Custom/local endpoints (e.g. Ollama) discover all non-embedding models and exclude hardcoded Gemini entries."""
+    """Custom/local endpoints (e.g. Ollama) discover all non-embedding models and exclude leftover Gemini defaults."""
     from agent_project.model_router import discover_available_models
 
     monkeypatch.setenv("MODEL_BASE_URL", "http://localhost:11434/v1")
-    monkeypatch.delenv("MODEL_NAME", raising=False)
+    monkeypatch.setenv("MODEL_NAME", "gemini-3.5-flash-lite")  # Leftover default in .env
     monkeypatch.setenv("MODEL_PROVIDER", "ollama")
 
     fake_models = SimpleNamespace(
