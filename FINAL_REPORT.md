@@ -41,6 +41,6 @@ MacroTrack is genuinely agentic because tool observations, retrieval scores, and
 ---
 
 ## 5. Cost, Limitations, and Release Decision
-- **Cost & Tests:** Typical vision/RAG task costs **`$0.002–$0.009`** (full 3-phase E2E demo: `$0.018857`), well under the `$0.10` cap. All `60` mocked/isolated unit tests (Stages 1–5 + Web UI) pass offline via `pytest`.
+- **Cost & Tests:** Typical vision/RAG task costs **`$0.002–$0.009`** (full 3-phase E2E demo: `$0.018857`), well under the `$0.10` cap. All `62` mocked/isolated unit tests (Stages 1–5 + Web UI) pass offline via `pytest`.
 - **Limitations:** Free-tier Gemini API (`gemini-3.6-flash` 20 RPD / transient `503`/`429`) requires backoff retries or fallback to `gemini-3.5-flash-lite`; heavily blurred/rotated photos correctly trigger `ask_user` rather than automatic OCR rotation; CLI confirmation is terminal-based.
 - **Release Decision — `GO (Controlled CLI / Sandbox Release)`:** Ready for individual presentation and controlled terminal usage with explicit human confirmation on all destructive writes (including MCP) and sandboxed evaluation.

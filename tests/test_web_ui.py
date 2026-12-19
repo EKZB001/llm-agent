@@ -570,3 +570,44 @@ def test_web_ui_model_validation_rag_routing_and_cost_consistency(tmp_path: Path
         web_app_mod.get_shared_rag_index = orig_get_idx
         web_app_mod.run_rag_graph = orig_run_rag
 
+
+def test_clear_daily_log_preview_and_snapshot_reset_to_zero(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Confirmation preview includes workouts and clearing resets snapshot intake/burned/net to 0."""
+    from agent_project.fitness_mcp_server import log_workout
+    from agent_project.tools import clear_daily_log, log_meal_entry
+    from agent_project.web_state import collect_daily_state
+
+    monkeypatch.setattr("agent_project.tools.LOGS_DIR", tmp_path / "logs")
+    monkeypatch.setattr("agent_project.fitness_mcp_server.WORKOUTS_FILE", tmp_path / "workouts.json")
+
+    date_str = "19-12-2026"
+    log_meal_entry(
+        date_str=date_str,
+        meal_name="Lunch",
+        items=[{"name": "chicken", "amount_g": 200, "calories": 330.0, "protein": 62.0, "fats": 7.2, "carbs": 0.0}],
+    )
+    log_workout(date_str, "running", 45, user_weight_kg=75.0)
+
+    sb = PersistentWebSandbox()
+    preview = _build_confirmation_details(
+        action="clear_daily_log",
+        args={"date_str": date_str},
+        desc="",
+        resolved_mode="chat",
+        vision_sandbox=sb,
+    )
+    assert preview["target_preview"]["workouts_count"] == 1
+    assert preview["target_preview"]["total_burned_calories"] == 562.5
+    assert "562.5 kcal burned" in preview["description"]
+
+    clear_daily_log(date_str)
+    snap = collect_daily_state(date_str, sb)
+    assert snap["combined_intake_kcal"] == 0.0
+    assert snap["combined_burned_kcal"] == 0.0
+    assert snap["combined_net_kcal"] == 0.0
+    assert snap["combined_meals_count"] == 0
+    assert snap["combined_workouts_count"] == 0
+

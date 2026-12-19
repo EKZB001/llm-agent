@@ -271,7 +271,13 @@ class VisualSandbox:
         if action_name == "clear_daily_log":
             date_str = args["date_str"]
             self.logs[date_str] = self._empty_day(date_str)
-            return {"status": "success", "result": {"cleared_date": date_str}}
+            before_w = len(self.workouts)
+            self.workouts = [w for w in self.workouts if w.get("date") != date_str]
+            removed_w = before_w - len(self.workouts)
+            return {
+                "status": "success",
+                "result": {"cleared_date": date_str, "removed_workouts_count": removed_w},
+            }
 
         return {"status": "error", "message": f"Unknown sandbox tool: {action_name}"}
 
@@ -469,7 +475,7 @@ def validate_and_authorize_action(
             }
 
         scope_desc = (
-            f"Clear all meal entries for {validated_args.get('date_str')}"
+            f"Clear all meal entries and workouts for {validated_args.get('date_str')}"
             if action_name == "clear_daily_log"
             else f"Delete meal {validated_args.get('meal_id')} from {validated_args.get('date_str')}"
         )

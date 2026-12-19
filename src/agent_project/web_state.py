@@ -361,14 +361,26 @@ def build_confirmation_details(
 
     if action == "clear_daily_log":
         totals = day_data.get("daily_totals") or {}
+        if resolved_mode == "vision" and not isinstance(vision_sandbox, PersistentWebSandbox):
+            day_workouts = [w for w in vision_sandbox.workouts if w.get("date") == date_str]
+            burned_total = round(sum(float(w.get("burned_calories", 0.0)) for w in day_workouts), 1)
+        else:
+            workouts_data = get_daily_workouts(date_str)
+            day_workouts = workouts_data.get("workouts", [])
+            burned_total = float(workouts_data.get("total_burned_calories", 0.0))
+
         meal_names = [
             f"{info['meal_name']} ({info['totals']['calories']} kcal, {info['meal_id']})"
             for m in meals
             for info in [extract_meal_info(m)]
         ]
+        workout_names = [
+            f"{w.get('activity', 'workout')} ({w.get('burned_calories', 0)} kcal, {w.get('workout_id', '')})"
+            for w in day_workouts
+        ]
         human_desc = (
-            f"Clear ALL {len(meals)} logged meal(s) from {date_str} "
-            f"(total {totals.get('calories', 0)} kcal)?"
+            f"Clear ALL {len(meals)} logged meal(s) ({totals.get('calories', 0)} kcal) "
+            f"and {len(day_workouts)} workout(s) ({burned_total} kcal burned) from {date_str}?"
         )
         return {
             "action": action,
@@ -379,6 +391,9 @@ def build_confirmation_details(
                 "meals_count": len(meals),
                 "meals": meal_names,
                 "daily_totals": totals,
+                "workouts_count": len(day_workouts),
+                "workouts": workout_names,
+                "total_burned_calories": burned_total,
             },
         }
 

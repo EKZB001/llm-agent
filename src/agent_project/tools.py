@@ -392,7 +392,7 @@ def delete_meal_entry(date_str: str, meal_id: str) -> Dict[str, Any]:
 
 
 def clear_daily_log(date_str: str) -> Dict[str, Any]:
-    """Wipe out all meals and reset cumulative totals to 0 for a given date.
+    """Wipe out all meals and workouts and reset cumulative totals to 0 for a given date.
     High-impact sensitive operation requiring explicit confirmation.
     """
     with _FILE_LOCK:
@@ -414,10 +414,30 @@ def clear_daily_log(date_str: str) -> Dict[str, Any]:
 
         _atomic_write_json(filepath, empty_log)
 
+    from agent_project.fitness_mcp_server import clear_daily_workouts
+
+    workout_res = clear_daily_workouts(date_str)
+    if workout_res.get("status") != "success":
         return {
-            "status": "success",
-            "message": f"Daily log for {date_str} has been cleared.",
+            "status": "error",
+            "message": (
+                f"Cleared meals for {date_str}, but failed to clear workouts: "
+                f"{workout_res.get('message', 'unknown error')}"
+            ),
         }
+
+    removed_workouts = int(workout_res.get("removed_workouts_count", 0))
+    removed_burned = float(workout_res.get("removed_burned_calories", 0.0))
+
+    return {
+        "status": "success",
+        "message": (
+            f"Daily log for {date_str} has been cleared "
+            f"(meals reset to 0, {removed_workouts} workout(s) / {removed_burned} kcal removed)."
+        ),
+        "removed_workouts_count": removed_workouts,
+        "removed_burned_calories": removed_burned,
+    }
 
 
 # ============================================================================
@@ -595,7 +615,7 @@ TOOL_DEFINITIONS = [
         "type": "function",
         "function": {
             "name": "clear_daily_log",
-            "description": "Clear all meal records and reset totals to 0 for a given date (SENSITIVE - requires human confirmation).",
+            "description": "Clear all meal records and logged workouts and reset daily totals to 0 for a given date (SENSITIVE - requires human confirmation).",
             "parameters": {
                 "type": "object",
                 "properties": {

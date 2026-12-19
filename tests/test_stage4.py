@@ -355,3 +355,15 @@ def test_vision_bounds_local_db_guard_polish_intent_and_sandbox_workout_error() 
     )
     assert w_fail["status"] == "tool_error"
 
+    # 5. VisualSandbox.clear_daily_log clears workouts for target date only
+    sb_ok.execute(
+        "log_workout",
+        {"date_str": "05-12-2026", "activity": "running", "duration_minutes": 20, "intensity": "moderate", "user_weight_kg": 75.0},
+    )
+    clr = sb_ok.execute("clear_daily_log", {"date_str": "04-12-2026"})
+    assert clr["status"] == "success"
+    assert clr["result"]["removed_workouts_count"] == 1
+    assert sb_ok.get_state_summary("04-12-2026")["total_burned_calories"] == 0.0
+    assert sb_ok.get_state_summary("04-12-2026")["net_calories"] == 0.0
+    assert sb_ok.get_state_summary("05-12-2026")["workouts_count"] == 1
+

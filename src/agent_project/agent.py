@@ -57,7 +57,7 @@ Available tool types and operational guidelines:
 3. SENSITIVE tools (Strictly guarded by Python security policy):
    - 'save_daily_log': Overwrite the full daily log structure. Requires explicit human confirmation (prefer 'log_meal_entry' when adding meals).
    - 'delete_meal_entry': Delete a meal from the daily log by meal_id. Requires explicit human confirmation.
-   - 'clear_daily_log': Reset all meals for the day. Requires explicit human confirmation.
+   - 'clear_daily_log': Reset all meals and logged workouts for the day. Requires explicit human confirmation.
    * If an action is denied by the user, observe the refusal and adjust your plan gracefully.
 
 Execution Rules:

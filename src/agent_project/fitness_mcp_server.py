@@ -215,5 +215,35 @@ def get_daily_workouts(date_str: str) -> Dict[str, Any]:
     }
 
 
+def clear_daily_workouts(date_str: str) -> Dict[str, Any]:
+    """Remove all logged workouts for a given date (DD-MM-YYYY).
+    Intentionally NOT exposed as an unguarded MCP tool; called via policy-gated clear_daily_log.
+    """
+    try:
+        validated = GetDailyWorkoutsArgs(date_str=date_str)
+    except ValidationError as err:
+        return {
+            "status": "error",
+            "error_type": "VALIDATION_FAILED",
+            "message": f"Invalid arguments for clear_daily_workouts: {err}",
+        }
+
+    with _FITNESS_FILE_LOCK:
+        workouts = _load_workouts()
+        removed = [w for w in workouts if w.get("date") == validated.date_str]
+        remaining = [w for w in workouts if w.get("date") != validated.date_str]
+        removed_burned = round(sum(float(w.get("burned_calories", 0.0)) for w in removed), 1)
+        if removed:
+            _save_workouts(remaining)
+
+    return {
+        "status": "success",
+        "cleared_date": validated.date_str,
+        "removed_workouts_count": len(removed),
+        "removed_burned_calories": removed_burned,
+        "remaining_workouts_count": len(remaining),
+    }
+
+
 if __name__ == "__main__":
     mcp.run()

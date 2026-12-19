@@ -230,7 +230,7 @@ flowchart TD
 | **Security Control Layer** | [`src/agent_project/policy.py`](src/agent_project/policy.py) validates names, arguments, and prompts confirmation. |
 | **Policy-Guarded MCP Server & Hub** | [`src/agent_project/mcp_server.py`](src/agent_project/mcp_server.py) and [`src/agent_project/mcp_client.py`](src/agent_project/mcp_client.py) route every MCP call through `execute_tool_with_policy`. |
 | **Secondary MCP Server (Fitness)** | [`src/agent_project/fitness_mcp_server.py`](src/agent_project/fitness_mcp_server.py) provides MET calorie calculations. |
-| **Deterministic Tests** | `13` tests in [`tests/test_stage2.py`](tests/test_stage2.py) verifying policy gates, `save_daily_log` sensitivity, exact-name deletion safety, Fitness MET validation/matching, MCP direct `delete_meal` denial/approval, and hub orchestration. |
+| **Deterministic Tests** | `14` tests in [`tests/test_stage2.py`](tests/test_stage2.py) verifying policy gates, `save_daily_log` sensitivity, exact-name deletion safety, `clear_daily_log` resetting meals and workouts, Fitness MET validation/matching, MCP direct `delete_meal` denial/approval, and hub orchestration. |
 | **Stage 2 Traces** | [`traces/stage2_confirmation_denied.jsonl`](traces/stage2_confirmation_denied.jsonl), [`traces/stage2_confirmation_approved.jsonl`](traces/stage2_confirmation_approved.jsonl), [`traces/stage2_multi_mcp_run.jsonl`](traces/stage2_multi_mcp_run.jsonl). |
 
 ---
@@ -322,7 +322,7 @@ Full metrics, **3-run per-case averages**, **ambiguous worst run**, Before/After
 
 ### Quick Reproducible Commands
 ```bash
-# 1. Run full offline unit & safety test suite (Meetings 1-5 + Web UI: 60 tests)
+# 1. Run full offline unit & safety test suite (Meetings 1-5 + Web UI: 62 tests)
 python -m pytest
 
 # 2. Run Stage 5 unified E2E demo (live against API) or offline backup replay

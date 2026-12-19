@@ -385,3 +385,39 @@ def test_fitness_mcp_brisk_walking_and_validation(
     bad_date = log_workout("99-99-9999", "running", 30)
     assert bad_date["status"] == "error"
     assert bad_date["error_type"] == "VALIDATION_FAILED"
+
+
+def test_clear_daily_log_resets_meals_and_workouts_for_target_date_only(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """clear_daily_log must reset both meals and workouts for date_str without affecting other dates."""
+    from agent_project.fitness_mcp_server import get_daily_workouts, log_workout
+
+    monkeypatch.setattr("agent_project.tools.LOGS_DIR", tmp_path / "logs")
+    monkeypatch.setattr("agent_project.fitness_mcp_server.WORKOUTS_FILE", tmp_path / "workouts.json")
+
+    target_date = "19-12-2026"
+    other_date = "20-11-2026"
+    log_meal_entry(
+        date_str=target_date,
+        meal_name="Lunch",
+        items=[{"name": "chicken", "amount_g": 200, "calories": 330.0, "protein": 62.0, "fats": 7.2, "carbs": 0.0}],
+    )
+    log_workout(target_date, "running", 30, user_weight_kg=75.0)
+    log_workout(other_date, "running", 30, user_weight_kg=75.0)
+
+    res = execute_tool_with_policy(
+        "clear_daily_log",
+        json.dumps({"date_str": target_date}),
+        confirm_handler=lambda _t, _a: True,
+    )
+    assert res["status"] == "success"
+    assert res["result"]["removed_workouts_count"] == 1
+    assert res["result"]["removed_burned_calories"] == 375.0
+
+    assert read_daily_log(target_date)["meals"] == []
+    assert read_daily_log(target_date)["daily_totals"]["calories"] == 0.0
+    assert get_daily_workouts(target_date)["workouts_count"] == 0
+    assert get_daily_workouts(target_date)["total_burned_calories"] == 0.0
+    assert get_daily_workouts(other_date)["workouts_count"] == 1
