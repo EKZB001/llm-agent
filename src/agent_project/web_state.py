@@ -305,8 +305,8 @@ def build_confirmation_details(
     meals = day_data.get("meals", [])
 
     if action == "delete_meal_entry":
-        target_id = str(args.get("meal_id") or "")
-        match = next((m for m in meals if m.get("meal_id") == target_id), None)
+        target_id = str(args.get("meal_id") or "").strip()
+        match, ambiguous = find_exact_record(meals, target_id, id_key="meal_id")
         if match:
             info = extract_meal_info(match)
             items_summary = ", ".join(
@@ -315,13 +315,13 @@ def build_confirmation_details(
             )
             mt = info["totals"]
             human_desc = (
-                f"Delete meal '{info['meal_name']}' from log date {date_str}?\n"
+                f"Delete meal '{info['meal_name']}' ({info['meal_id']}) from log date {date_str}?\n"
                 f"Items: {items_summary or 'none listed'} | Totals: {mt['calories']} kcal, "
                 f"{mt['protein']}g protein."
             )
             preview: Dict[str, Any] = {
                 "date": date_str,
-                "meal_id": target_id,
+                "meal_id": info["meal_id"],
                 "meal_name": info["meal_name"],
                 "items": items_summary,
                 "meal_totals": mt,
@@ -333,15 +333,17 @@ def build_confirmation_details(
                 for m in meals
                 for info in [extract_meal_info(m)]
             ]
-            human_desc = (
-                f"Delete meal ID '{target_id}' from log date {date_str}? "
-                f"(Note: No entry with ID '{target_id}' currently exists in {date_str}; "
-                f"there are {len(meals)} meal(s) logged on that date.)"
+            amb_note = (
+                f"Multiple entries match '{target_id}'. Specify exact meal_id."
+                if ambiguous
+                else f"No entry with ID '{target_id}' currently exists in {date_str}; there are {len(meals)} meal(s) logged on that date."
             )
+            human_desc = f"Delete meal ID '{target_id}' from log date {date_str}? (Note: {amb_note})"
             preview = {
                 "date": date_str,
                 "meal_id": target_id,
                 "exists_in_log": False,
+                "ambiguous": bool(ambiguous),
                 "meals_on_date": existing_names,
             }
         return {"action": action, "args": args, "description": human_desc, "target_preview": preview}

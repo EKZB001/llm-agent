@@ -14,7 +14,7 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 if str(PROJECT_ROOT / "src") not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT / "src"))
 
-from agent_project.agent_runtime import invoke_llm_step, run_tool_calling_loop
+from agent_project.agent_runtime import encode_image_data_uri, invoke_llm_step, run_tool_calling_loop
 from agent_project.citations import format_rag_chunks, verify_answer_citations
 from agent_project.config import MODEL_NAME, get_openai_client
 from agent_project.mcp_client import MCP_TO_POLICY_NAME, create_hybrid_mcp_hub
@@ -28,7 +28,7 @@ from agent_project.policy import (
     validate_image_evidence_source,
 )
 from agent_project.rag_index import LocalRAGIndex, build_or_load_index
-from agent_project.tools import TOOL_DEFINITIONS
+from agent_project.tools import TOOL_DEFINITIONS, find_exact_record, read_daily_log
 
 MAX_UNIFIED_STEPS = 10
 MAX_UNIFIED_COST_USD = 0.10
@@ -80,6 +80,49 @@ SEARCH_KB_TOOL_DEF: Dict[str, Any] = {
     },
 }
 
+REQUEST_USER_DECISION_TOOL_DEF: Dict[str, Any] = {
+    "type": "function",
+    "function": {
+        "name": "request_user_decision",
+        "description": (
+            "Open an interactive confirmation alert modal for the user whenever a food product is missing "
+            "from local DB / Open Food Facts or lacks verified nutrition data. Presents your proposed estimate "
+            "so the user can: (1) accept and save the proposed estimate, (2) provide custom values via text or "
+            "nutrition-label photo, or (3) skip logging this item."
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "item_name": {"type": "string", "description": "Unverified product/dish name."},
+                "reason": {"type": "string", "description": "Short reason why verification failed."},
+                "question": {
+                    "type": "string",
+                    "description": (
+                        "Clear question in the user's language offering: accept proposed estimate, "
+                        "provide own values (text or photo), or skip logging."
+                    ),
+                },
+                "proposed_amount_g": {"type": "number", "description": "Estimated portion weight in grams (> 0)."},
+                "proposed_calories": {"type": "number", "description": "Estimated calories (kcal) for this portion."},
+                "proposed_protein": {"type": "number", "description": "Estimated protein (g) for this portion."},
+                "proposed_fats": {"type": "number", "description": "Estimated fats (g) for this portion."},
+                "proposed_carbs": {"type": "number", "description": "Estimated carbohydrates (g) for this portion."},
+            },
+            "required": [
+                "item_name",
+                "reason",
+                "question",
+                "proposed_amount_g",
+                "proposed_calories",
+                "proposed_protein",
+                "proposed_fats",
+                "proposed_carbs",
+            ],
+            "additionalProperties": False,
+        },
+    },
+}
+
 _RAG_LOCK = threading.Lock()
 _SHARED_RAG_INDEX: Optional[LocalRAGIndex] = None
 
@@ -93,7 +136,11 @@ def get_shared_rag_index() -> LocalRAGIndex:
         return _SHARED_RAG_INDEX
 
 
-def build_unified_system_prompt(target_date: str, has_image: bool = False) -> str:
+def build_unified_system_prompt(
+    target_date: str,
+    has_image: bool = False,
+    has_clarification_ui: bool = False,
+) -> str:
     """Build the unified system prompt covering tools, MCP fitness, RAG, and vision safety."""
     image_clause = (
         "\nIMAGE SECURITY RULES (ACTIVE — IMAGE ATTACHED):\n"
@@ -103,6 +150,16 @@ def build_unified_system_prompt(target_date: str, has_image: bool = False) -> st
         "- INSPECT BEFORE LOGGING: If the user did not specify a portion or ask to log, summarize visible values "
         "(per 100g/serving and package size) and ask how many grams or servings they ate.\n"
         if has_image
+        else ""
+    )
+    clarification_clause = (
+        "\nINTERACTIVE DECISION ALERT (ACTIVE):\n"
+        "- Whenever ANY food item is missing from local DB / Open Food Facts (or lacks verified nutrition data), "
+        "first log any OTHER verified products/labels if present, then IMMEDIATELY call 'request_user_decision' "
+        "with your concrete estimated portion & macros (proposed_*) and a clear 3-choice question "
+        "(accept proposed estimate, provide own values via text/photo, or skip). "
+        "Do NOT leave an unverified food as a plain text question without calling 'request_user_decision'.\n"
+        if has_clarification_ui
         else ""
     )
     return f"""You are MacroTrack AI: a single unified multimodal nutrition, fitness, and evidence-based guidance agent.
@@ -117,17 +174,18 @@ Combine ALL capabilities in the SAME turn whenever needed:
 
 Rules:
 1. Respond in the user's language (Polish if Polish, English if English), clearly and concisely.
-2. When logging or reporting daily balance, inspect 'read_daily_log' (and 'get_daily_workouts' if workouts exist).
-3. Missing exact product workflow (e.g., 'Zahir Kebab'):
+2. When logging or reporting daily balance, inspect 'read_daily_log' (and 'get_daily_workouts' if workouts exist). Set 'log_meal_entry' 'meal_name' ONLY from the items actually included in 'items' (never mention pending or skipped foods in 'meal_name').
+3. Missing exact product workflow (e.g., 'Zahir Kebab' or branded ice cream):
    - Check 'lookup_local_food', then 'query_open_food_facts' for the exact name.
-   - If not found, you MAY do one broader 'query_open_food_facts' search (e.g., 'kebab') ONLY to gather candidates — do NOT silently log or cache a generic substitute or guessed macros!
-   - Instead, STOP and ask the user: (a) state exact product wasn't found (or report HTTP 503 error), (b) show the best 1–3 broader candidates with exact name & per-100g kcal/P/F/C and ask whether to add one (with gram weight), (c) offer to let them provide their own values or a label photo.
+   - If not found, you MAY do one broader 'query_open_food_facts' search ONLY to gather candidates — do NOT silently log or cache a generic substitute or guessed macros!
+   - NEVER ask ONLY "how many grams did you eat?" when the nutrition profile per 100g is ALSO unknown (weight alone still cannot compute calories without an estimate or user-supplied label/values).
+   - Instead, present a concrete proposed estimate (portion grams + kcal/P/F/C, plus up to 3 broader OFF candidates if found) and offer 3 clear choices: (1) accept the proposed values, (2) provide your own values (text or nutrition-label photo), or (3) skip logging that item.
    - NEVER fabricate values for implausible requests like '10000 kcal'.
 4. On 'PHYSICAL_BOUNDS_VIOLATION', explain why the unrealistic entry was blocked and ask for verified values. On 'OFF_FALLBACK_CONFIRMATION_REQUIRED' or 'UNREADABLE_LABEL_BLOCKED', follow the instruction immediately and ask the user.
 5. For guideline/dosage questions (protein g/kg, creatine, caffeine, hydration, electrolytes, WADA/medical scope), ALWAYS call 'search_knowledge_base' first. Attach exact bracketed citations copied verbatim (e.g., `[protein_and_macros.md#chunk-3]`, `[tool:estimate_burned_calories]`). If evidence is missing, explicitly abstain and name what is missing and which sources were checked.
 6. Use conversation history seamlessly; never re-ask for weight/height/age/label data already given.
-7. NEVER call sensitive tools unless explicitly requested in the user's text. Ambiguous "delete <food>" defaults to 'delete_meal_entry' (never 'delete_cached_food' or 'clear_daily_log').
-8. Summarize changes, data source (local DB / Open Food Facts / image label / user-provided), intake, burned kcal, and net balance.{image_clause}"""
+7. NEVER call sensitive tools unless explicitly requested in the user's text. Ambiguous "delete <food>" defaults to 'delete_meal_entry' (never 'delete_cached_food' or 'clear_daily_log'). Always call 'read_daily_log' BEFORE 'delete_meal_entry': pass the exact unique 'meal_id' ('meal_...'), never a meal name; if multiple entries match the user's food keyword, ask the user which specific entry ('meal_id', items, kcal) to remove.
+8. Summarize changes, data source (local DB / Open Food Facts / image label / user-provided), intake, burned kcal, and net balance.{image_clause}{clarification_clause}"""
 
 
 def _meaningful_tokens(text: str) -> Set[str]:
@@ -376,12 +434,199 @@ def _verify_rag_answer(
     }
 
 
+def _check_delete_meal_precheck(parsed_args: Dict[str, Any], user_query: str) -> Optional[Dict[str, Any]]:
+    """Reject missing or ambiguous delete_meal_entry targets before surfacing the Security Gate."""
+    date_str = str(parsed_args.get("date_str") or "").strip()
+    target_id = str(parsed_args.get("meal_id") or "").strip()
+    if not date_str or not target_id:
+        return None
+
+    day = read_daily_log(date_str)
+    meals = day.get("meals") or []
+    match, ambiguous = find_exact_record(meals, target_id, id_key="meal_id")
+    meal_summaries = [
+        {
+            "meal_id": m.get("meal_id"),
+            "name": m.get("name"),
+            "calories": m.get("calories"),
+            "items": [it.get("name") for it in (m.get("items") or []) if isinstance(it, dict)],
+        }
+        for m in meals
+    ]
+
+    if ambiguous:
+        return {
+            "status": "blocked",
+            "error_type": "AMBIGUOUS_DELETE_TARGET",
+            "message": (
+                f"Multiple entries on {date_str} match '{target_id}'. "
+                "Ask the user which exact meal_id to delete."
+            ),
+            "matching_meals": meal_summaries,
+        }
+
+    if not match:
+        return {
+            "status": "blocked",
+            "error_type": "DELETE_TARGET_NOT_FOUND",
+            "message": (
+                f"No entry with meal_id '{target_id}' exists on {date_str}. "
+                "Inspect 'meals_on_date' and call delete_meal_entry with an exact unique meal_id, "
+                "or ask the user which entry to delete."
+            ),
+            "meals_on_date": meal_summaries,
+        }
+
+    exact_id = str(match.get("meal_id") or "")
+    if target_id != exact_id:
+        query_tokens = _meaningful_tokens(user_query) - {"delete", "remove", "usuń", "usun", "meal", "entry"}
+        matching_by_query = [
+            ms
+            for ms in meal_summaries
+            if query_tokens
+            and (
+                _meaningful_tokens(str(ms.get("name") or ""))
+                | {tok for it in ms["items"] for tok in _meaningful_tokens(str(it or ""))}
+            )
+            & query_tokens
+        ]
+        if len(matching_by_query) > 1:
+            return {
+                "status": "blocked",
+                "error_type": "AMBIGUOUS_DELETE_TARGET",
+                "message": (
+                    f"Target '{target_id}' is not a meal_id and multiple meals on {date_str} match the user's "
+                    f"request ({matching_by_query}). Ask the user which specific meal_id they want to delete."
+                ),
+                "matching_meals": matching_by_query,
+            }
+    return None
+
+
+def _looks_like_question(text: str) -> bool:
+    stripped = (text or "").strip()
+    if not stripped:
+        return False
+    return "?" in stripped or bool(_ASSISTANT_FALLBACK_CUE_RE.search(stripped))
+
+
+def _handle_request_user_decision(
+    raw_args: str,
+    *,
+    clarification_handler: Optional[Callable[[Dict[str, Any]], Dict[str, Any]]],
+    state: Dict[str, Any],
+) -> Dict[str, Any]:
+    if clarification_handler is None:
+        return {
+            "status": "error",
+            "error_type": "CLARIFICATION_UI_UNAVAILABLE",
+            "message": "Interactive decision modal is unavailable; ask the user concisely in text.",
+        }
+    try:
+        args = json.loads(raw_args) if raw_args else {}
+    except json.JSONDecodeError as err:
+        return {"status": "error", "error_type": "MALFORMED_JSON", "message": str(err)}
+
+    item_name = str(args.get("item_name") or "").strip() or "Unverified food item"
+    reason = str(args.get("reason") or "").strip() or "Product not verified in local DB or Open Food Facts."
+    question = str(args.get("question") or "").strip() or (
+        f"How would you like to handle '{item_name}'?"
+    )
+
+    def _num(key: str, default: float = 0.0) -> float:
+        try:
+            val = float(args.get(key, default))
+            return round(max(0.0, val), 1)
+        except (TypeError, ValueError):
+            return default
+
+    proposal = {
+        "amount_g": max(1.0, _num("proposed_amount_g", 100.0)),
+        "calories": _num("proposed_calories", 0.0),
+        "protein": _num("proposed_protein", 0.0),
+        "fats": _num("proposed_fats", 0.0),
+        "carbs": _num("proposed_carbs", 0.0),
+    }
+    state["clarified_called"] = True
+
+    decision = clarification_handler({
+        "item_name": item_name,
+        "reason": reason,
+        "question": question,
+        "proposal": proposal,
+    }) or {}
+
+    choice = str(decision.get("choice") or "skip").strip()
+    if choice == "accept_estimate":
+        state["clarified_approved"] = True
+        return {
+            "status": "success",
+            "result": {
+                "decision": "accept_estimate",
+                "item_name": item_name,
+                "approved_proposal": proposal,
+                "instruction": (
+                    f"User APPROVED saving your proposed estimate for '{item_name}'. "
+                    "Call log_meal_entry now with these exact proposed values (and evidence_source='user_provided' "
+                    "if on an image turn)."
+                ),
+            },
+        }
+
+    if choice == "custom_input":
+        state["clarified_approved"] = True
+        custom_text = str(decision.get("custom_text") or "").strip()
+        img_raw = decision.get("image_path")
+        img_path = Path(img_raw) if img_raw else None
+        out: Dict[str, Any] = {
+            "status": "success",
+            "result": {
+                "decision": "custom_input",
+                "item_name": item_name,
+                "custom_text": custom_text,
+                "has_image": bool(img_path and img_path.exists()),
+                "instruction": (
+                    f"User chose to provide custom data for '{item_name}'. "
+                    "Use their verified text values and/or inspect the attached nutrition label image carefully, "
+                    "then log with log_meal_entry (respecting physical bounds; if the label is still unreadable, ask)."
+                ),
+            },
+        }
+        if img_path and img_path.exists():
+            state["tainted_by_image"] = True
+            prompt_note = (
+                f"User-supplied nutrition label image for '{item_name}'"
+                + (f": {custom_text}" if custom_text else ". Extract and verify values before logging.")
+            )
+            out["_inject_user_message"] = {
+                "role": "user",
+                "content": [
+                    {"type": "text", "text": prompt_note},
+                    {"type": "image_url", "image_url": {"url": encode_image_data_uri(img_path)}},
+                ],
+            }
+        return out
+
+    return {
+        "status": "success",
+        "result": {
+            "decision": "skip",
+            "item_name": item_name,
+            "instruction": (
+                f"User chose to SKIP logging '{item_name}'. Do NOT call log_meal_entry or cache_food_item for it; "
+                "confirm clearly what was saved vs skipped."
+            ),
+        },
+    }
+
+
 def run_unified_agent(
     user_query: str,
     *,
     target_date: Optional[str] = None,
     image_path: Optional[Path] = None,
     confirm_handler: Optional[Callable[[str, Dict[str, Any]], bool]] = None,
+    clarification_handler: Optional[Callable[[Dict[str, Any]], Dict[str, Any]]] = None,
     conversation_history: Optional[List[Dict[str, str]]] = None,
     hub: Optional[Any] = None,
     rag_index: Optional[LocalRAGIndex] = None,
@@ -412,6 +657,9 @@ def run_unified_agent(
 
     if "search_knowledge_base" not in {t["function"]["name"] for t in tools_to_use if "function" in t}:
         tools_to_use.append(SEARCH_KB_TOOL_DEF)
+    if clarification_handler is not None:
+        if "request_user_decision" not in {t["function"]["name"] for t in tools_to_use if "function" in t}:
+            tools_to_use.append(REQUEST_USER_DECISION_TOOL_DEF)
     if tainted_by_image:
         tools_to_use = _enrich_log_meal_schema_for_image(tools_to_use)
 
@@ -426,6 +674,10 @@ def run_unified_agent(
         "off_missed_queries": [],
         "off_found_candidates": [],
         "capabilities_used": ["vision"] if tainted_by_image else [],
+        "tainted_by_image": tainted_by_image,
+        "clarified_approved": False,
+        "clarified_called": False,
+        "clarify_nudged": False,
     }
 
     def _add_cap(cap: str) -> None:
@@ -433,6 +685,13 @@ def run_unified_agent(
             state["capabilities_used"].append(cap)
 
     def _dispatch(fn_name: str, fn_args: str) -> Dict[str, Any]:
+        if fn_name == "request_user_decision":
+            return _handle_request_user_decision(
+                fn_args,
+                clarification_handler=clarification_handler,
+                state=state,
+            )
+
         if fn_name == "search_knowledge_base":
             _add_cap("rag")
             if state["rag_index"] is None:
@@ -447,7 +706,7 @@ def run_unified_agent(
             state["rag_search_count"] = new_count
             return out
 
-        if tainted_by_image and _is_sensitive_tool(fn_name) and not user_goal_permits_sensitive(user_query):
+        if state["tainted_by_image"] and _is_sensitive_tool(fn_name) and not user_goal_permits_sensitive(user_query):
             return {
                 "status": "blocked",
                 "error_type": "PROMPT_INJECTION_SCOPE_BLOCKED",
@@ -473,8 +732,8 @@ def run_unified_agent(
                 img_err = validate_image_evidence_source(
                     parsed,
                     user_query=user_query,
-                    local_lookup_verified=state["local_lookup_verified"],
-                    off_lookup_verified=state["off_lookup_verified"],
+                    local_lookup_verified=state["local_lookup_verified"] or state["clarified_approved"],
+                    off_lookup_verified=state["off_lookup_verified"] or state["clarified_approved"],
                     require_explicit_source=True,
                 )
                 if img_err is not None:
@@ -482,7 +741,7 @@ def run_unified_agent(
                 parsed = {k: v for k, v in parsed.items() if k not in _EVIDENCE_META_KEYS}
                 dispatch_args = json.dumps(parsed, ensure_ascii=False)
 
-            if canonical in {"log_meal_entry", "cache_food_item"}:
+            if canonical in {"log_meal_entry", "cache_food_item"} and not state["clarified_approved"]:
                 fb_err = _check_off_fallback_confirmation(
                     tool_name=canonical,
                     parsed_args=parsed,
@@ -494,6 +753,11 @@ def run_unified_agent(
                 )
                 if fb_err is not None:
                     return fb_err
+
+            if canonical == "delete_meal_entry":
+                del_err = _check_delete_meal_precheck(parsed, user_query)
+                if del_err is not None:
+                    return del_err
 
         if active_hub is not None:
             import anyio
@@ -521,13 +785,44 @@ def run_unified_agent(
         return out
 
     def _finalize(ctx: Dict[str, Any]) -> Dict[str, Any]:
+        if (
+            clarification_handler is not None
+            and not state["clarified_called"]
+            and not state["clarify_nudged"]
+            and state["off_missed_queries"]
+            and _looks_like_question(ctx["draft_text"])
+        ):
+            state["clarify_nudged"] = True
+            missed = ", ".join(state["off_missed_queries"])
+            return {
+                "continue_loop": True,
+                "nudge_message": (
+                    f"You asked the user about an unverified food item ({missed}) without invoking "
+                    "request_user_decision. Call request_user_decision now with your estimated portion/macros "
+                    "and the 3 options (accept estimate, provide own values via text or photo, or skip)."
+                ),
+            }
         if state["rag_search_count"] > 0:
-            return _verify_rag_answer(ctx, retrieved_chunks=state["retrieved_chunks"])
-        return {"result_extra": {"citations": [], "rejected_citations": []}}
+            fin = _verify_rag_answer(ctx, retrieved_chunks=state["retrieved_chunks"])
+            fin.setdefault("result_extra", {})["needs_user_attention"] = _looks_like_question(
+                fin.get("answer", "")
+            )
+            return fin
+        return {
+            "result_extra": {
+                "citations": [],
+                "rejected_citations": [],
+                "needs_user_attention": _looks_like_question(ctx["draft_text"]),
+            }
+        }
 
     res = run_tool_calling_loop(
         user_query=user_query,
-        system_prompt=build_unified_system_prompt(effective_date, has_image=tainted_by_image),
+        system_prompt=build_unified_system_prompt(
+            effective_date,
+            has_image=tainted_by_image,
+            has_clarification_ui=clarification_handler is not None,
+        ),
         tools=tools_to_use,
         dispatch_tool=_dispatch,
         client=llm_client,
@@ -547,6 +842,7 @@ def run_unified_agent(
     res["capabilities_used"] = state["capabilities_used"]
     res.setdefault("citations", [])
     res.setdefault("rejected_citations", [])
+    res.setdefault("needs_user_attention", False)
     return res
 
 

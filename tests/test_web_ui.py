@@ -376,6 +376,17 @@ def test_confirmation_details_enrich_existing_and_missing_meal(tmp_path: Path, m
     assert summary["meals_count"] == 2
     assert summary["daily_totals"]["calories"] == 1256.0
 
+    by_name = _build_confirmation_details(
+        action="delete_meal_entry",
+        args={"date_str": "17-12-2026", "meal_id": "Brownie"},
+        desc="",
+        resolved_mode="chat",
+        vision_sandbox=sb,
+    )
+    assert by_name["target_preview"]["exists_in_log"] is True
+    assert by_name["target_preview"]["meal_name"] == "Brownie"
+    assert "926.0 kcal" in by_name["description"]
+
     missing = _build_confirmation_details(
         action="delete_meal_entry",
         args={"date_str": "17-12-2026", "meal_id": "meal_missing"},
@@ -725,4 +736,71 @@ def test_delete_cached_food_preview_and_session_digest_records_cached_id(
     client.post("/api/chat", data={"session_id": "s-cache", "message": "delete it from db", "mode": "chat"})
     assert len(seen_history[1]) == 2
     assert '[Cached DB item: prod_010 "chocolate package"]' in seen_history[1][1]["content"]
+
+
+def test_web_clarification_flow_accept_and_custom_image_cleanup(tmp_path: Path) -> None:
+    """Clarification dialog pauses the run, accepts image+text via /api/clarify, and cleans up uploads."""
+    seen_decisions: List[Dict[str, Any]] = []
+
+    def mock_unified(**kwargs: Any) -> Dict[str, Any]:
+        clarify = kwargs.get("clarification_handler")
+        assert clarify is not None
+        decision = clarify({
+            "item_name": "Lody czekoladowe Grycan",
+            "reason": "Not found in Open Food Facts.",
+            "question": "Accept estimate, provide values, or skip?",
+            "proposal": {"amount_g": 165, "calories": 350, "protein": 6, "fats": 18, "carbs": 42},
+        })
+        seen_decisions.append(decision)
+        return {
+            "answer": "Logged using your uploaded nutrition label (315 kcal).",
+            "status": "COMPLETED",
+            "mode_used": "unified",
+            "model_used": kwargs["model_name"],
+            "steps": 2,
+            "prompt_tokens": 40,
+            "completion_tokens": 18,
+            "cost_usd": 0.00001,
+            "tool_executions": [],
+            "blocked_actions": [],
+            "citations": [],
+            "needs_user_attention": False,
+        }
+
+    upload_dir = tmp_path / "uploads"
+    app = create_app(unified_runner=mock_unified, upload_dir=upload_dir)
+    client = TestClient(app)
+
+    home = client.get("/")
+    assert home.status_code == 200
+    assert 'id="clarify-dialog"' in home.text
+    assert 'id="clarify-input-panel"' in home.text
+    assert 'id="auto-fallback-btn"' in home.text
+    assert 'id="date-popover"' in home.text
+
+    start = client.post("/api/chat", data={"session_id": "s-clarify", "message": "3 galki lodow grycan", "mode": "unified"})
+    assert start.status_code == 200
+    start_data = start.json()
+    assert start_data["status"] == "needs_clarification"
+    assert start_data["clarification"]["item_name"] == "Lody czekoladowe Grycan"
+
+    done = client.post(
+        "/api/clarify",
+        data={
+            "job_id": start_data["job_id"],
+            "choice": "custom_input",
+            "custom_text": "150g from photo",
+        },
+        files={"image": ("grycan_label.png", _make_png_bytes(), "image/png")},
+    )
+    assert done.status_code == 200
+    done_data = done.json()
+    assert done_data["status"] == "COMPLETED"
+    assert "315 kcal" in done_data["answer"]
+    assert len(seen_decisions) == 1
+    assert seen_decisions[0]["choice"] == "custom_input"
+    assert seen_decisions[0]["custom_text"] == "150g from photo"
+    assert seen_decisions[0]["image_path"].endswith(".png")
+    assert list(upload_dir.glob("*")) == []
+
 

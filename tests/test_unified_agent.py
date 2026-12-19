@@ -619,3 +619,162 @@ def test_unified_agent_requires_user_confirmation_for_off_fallback(
     )
     assert out2b["blocked_actions"] == []
     assert len(read_daily_log("19-12-2026")["meals"]) == 2
+
+
+def test_unified_agent_interactive_clarification_accept_and_custom_photo(
+    monkeypatch: Any, tmp_path: Path
+) -> None:
+    """request_user_decision handles accept_estimate and custom_input with photo injection."""
+    from agent_project.tools import read_daily_log
+
+    _isolate_io(tmp_path, monkeypatch)
+
+    def _fake_off(product_name: str) -> Dict[str, Any]:
+        return {"found": False, "source": "open_food_facts", "candidates": []}
+
+    monkeypatch.setattr("agent_project.tools.query_open_food_facts", _fake_off)
+    monkeypatch.setitem(
+        __import__("agent_project.policy", fromlist=["TOOL_REGISTRY"]).TOOL_REGISTRY,
+        "query_open_food_facts",
+        _fake_off,
+    )
+
+    # 1) Accept estimate path unblocks OFF fallback cleanly in the same run
+    accept_client = _MockOpenAI([
+        _resp(tool_calls=[_tc("c1", "query_open_food_facts", {"product_name": "lody grycan"})]),
+        _resp(
+            tool_calls=[
+                _tc(
+                    "c2",
+                    "request_user_decision",
+                    {
+                        "item_name": "Lody czekoladowe Grycan (3 gałki)",
+                        "reason": "Not found in local DB or Open Food Facts.",
+                        "question": "Accept ~350 kcal estimate, provide own values, or skip?",
+                        "proposed_amount_g": 165,
+                        "proposed_calories": 350,
+                        "proposed_protein": 6.0,
+                        "proposed_fats": 18.0,
+                        "proposed_carbs": 42.0,
+                    },
+                )
+            ]
+        ),
+        _resp(
+            tool_calls=[
+                _tc(
+                    "c3",
+                    "log_meal_entry",
+                    {
+                        "date_str": "19-12-2026",
+                        "meal_name": "Lody czekoladowe Grycan (3 gałki)",
+                        "items": [{
+                            "name": "Lody czekoladowe Grycan",
+                            "amount_g": 165,
+                            "calories": 350,
+                            "protein": 6.0,
+                            "fats": 18.0,
+                            "carbs": 42.0,
+                        }],
+                    },
+                )
+            ]
+        ),
+        _resp(content="Zapisano szacunek dla lodów Grycan (350 kcal)."),
+    ])
+
+    seen_payloads: List[Dict[str, Any]] = []
+    out_accept = run_unified_agent(
+        "Zjadłem 3 gałki lodów Grycan",
+        target_date="19-12-2026",
+        clarification_handler=lambda payload: (seen_payloads.append(payload) or {"choice": "accept_estimate"}),
+        client=accept_client,
+    )
+    assert len(seen_payloads) == 1
+    assert seen_payloads[0]["proposal"]["calories"] == 350.0
+    assert out_accept["blocked_actions"] == []
+    assert out_accept["needs_user_attention"] is False
+    assert len(read_daily_log("19-12-2026")["meals"]) == 1
+
+    # 2) Custom input with attached nutrition photo injects multimodal user turn
+    label_png = tmp_path / "label.png"
+    label_png.write_bytes(b"\x89PNG\r\n\x1a\n" + b"\x00" * 32)
+    custom_client = _MockOpenAI([
+        _resp(
+            tool_calls=[
+                _tc(
+                    "c4",
+                    "request_user_decision",
+                    {
+                        "item_name": "Grycan Czekoladowe",
+                        "reason": "Missing from OFF.",
+                        "question": "Choose an option?",
+                        "proposed_amount_g": 150,
+                        "proposed_calories": 320,
+                        "proposed_protein": 5.0,
+                        "proposed_fats": 16.0,
+                        "proposed_carbs": 38.0,
+                    },
+                )
+            ]
+        ),
+        _resp(content="Czy mam zapisać z etykiety?"),
+    ])
+    out_custom = run_unified_agent(
+        "Dodaj lody Grycan",
+        target_date="19-12-2026",
+        clarification_handler=lambda _p: {
+            "choice": "custom_input",
+            "custom_text": "150g z opakowania",
+            "image_path": str(label_png),
+        },
+        client=custom_client,
+    )
+    assert out_custom["needs_user_attention"] is True
+    second_call_msgs = custom_client.calls[1]["messages"]
+    assert any(
+        isinstance(m, dict)
+        and isinstance(m.get("content"), list)
+        and any(part.get("type") == "image_url" for part in m["content"])
+        for m in second_call_msgs
+    )
+
+
+def test_unified_agent_blocks_ambiguous_delete_before_confirm(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Ambiguous or name-guessed delete_meal_entry blocks before triggering Security Gate."""
+    from agent_project.tools import log_meal_entry
+
+    _isolate_io(tmp_path, monkeypatch)
+    m1 = log_meal_entry(
+        "19-12-2026",
+        "Przekąska: Brownie",
+        [{"name": "Brownie", "amount_g": 200, "calories": 926, "protein": 15.4, "fats": 58, "carbs": 91.2}],
+    )
+    m2 = log_meal_entry(
+        "19-12-2026",
+        "Brownie and Ice Cream",
+        [{"name": "Brownie (full package)", "amount_g": 200, "calories": 926, "protein": 15.4, "fats": 58, "carbs": 91.2}],
+    )
+
+    confirm_calls: List[tuple[str, Dict[str, Any]]] = []
+    client = _MockOpenAI([
+        _resp(tool_calls=[_tc("d1", "delete_meal_entry", {"date_str": "19-12-2026", "meal_id": "Brownie and Ice Cream"})]),
+        _resp(tool_calls=[_tc("d2", "delete_meal_entry", {"date_str": "19-12-2026", "meal_id": m2["meal_id"]})]),
+        _resp(content=f"Usunięto wpis {m2['meal_id']}; pozostał {m1['meal_id']}."),
+    ])
+
+    out = run_unified_agent(
+        "delete brownie",
+        target_date="19-12-2026",
+        confirm_handler=lambda a, args: (confirm_calls.append((a, args)) or True),
+        client=client,
+    )
+    assert len(confirm_calls) == 1
+    assert confirm_calls[0][1]["meal_id"] == m2["meal_id"]
+    assert any(b["detail"].get("error_type") == "AMBIGUOUS_DELETE_TARGET" for b in out["blocked_actions"])
+    remaining = read_daily_log("19-12-2026")["meals"]
+    assert [m["meal_id"] for m in remaining] == [m1["meal_id"]]
+
+

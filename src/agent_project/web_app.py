@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import inspect
 import os
 from pathlib import Path
 import re
@@ -61,6 +62,7 @@ def _default_unified_runner(
     date_str: str,
     image_path: Optional[Path],
     confirm_handler: Callable[[str, Dict[str, Any]], bool],
+    clarification_handler: Optional[Callable[[Dict[str, Any]], Dict[str, Any]]] = None,
     model_name: str,
     auto_fallback: bool,
     conversation_history: Optional[List[Dict[str, str]]] = None,
@@ -70,6 +72,7 @@ def _default_unified_runner(
         target_date=date_str,
         image_path=image_path,
         confirm_handler=confirm_handler,
+        clarification_handler=clarification_handler,
         conversation_history=conversation_history,
         rag_index=get_shared_rag_index(),
         model_name=model_name,
@@ -189,22 +192,25 @@ async def _await_job_transition(
     jobs_lock: threading.Lock,
     timeout_s: float,
 ) -> JSONResponse:
-    """Wait for the worker thread to request confirmation, finish, or fail."""
+    """Wait for the worker thread to request confirmation/clarification, finish, or fail."""
     signaled = await run_in_threadpool(job["ready_event"].wait, timeout_s)
     if not signaled:
         with jobs_lock:
             job["abandoned"] = True
             job["confirm_decision"] = False
+            job["clarify_decision"] = {"choice": "skip"}
             jobs.pop(job_id, None)
         job["confirm_event"].set()
+        job["clarify_event"].set()
         return JSONResponse({"error": "Agent request timed out."}, status_code=504)
 
     with jobs_lock:
         status = job["status"]
         confirmation = job["confirmation"]
+        clarification = job["clarification"]
         error_msg = job["error"]
         result = job["result"]
-        if status != "needs_confirmation":
+        if status not in {"needs_confirmation", "needs_clarification"}:
             jobs.pop(job_id, None)
 
     if status == "needs_confirmation":
@@ -212,6 +218,13 @@ async def _await_job_transition(
             "status": "needs_confirmation",
             "job_id": job_id,
             "confirmation": confirmation,
+        })
+
+    if status == "needs_clarification":
+        return JSONResponse({
+            "status": "needs_clarification",
+            "job_id": job_id,
+            "clarification": clarification,
         })
 
     if status == "error":
@@ -321,13 +334,18 @@ def create_app(
             history_snapshot = list(sessions.get(session_id, []))
 
         job_id = uuid.uuid4().hex[:12]
+        clarify_upload_paths: List[Path] = []
         job: Dict[str, Any] = {
             "status": "running",
             "ready_event": threading.Event(),
             "confirm_event": threading.Event(),
             "confirm_decision": False,
+            "clarify_event": threading.Event(),
+            "clarify_decision": {"choice": "skip"},
+            "clarify_upload_paths": clarify_upload_paths,
             "abandoned": False,
             "confirmation": None,
+            "clarification": None,
             "result": None,
             "error": None,
         }
@@ -352,13 +370,28 @@ def create_app(
 
             got_reply = job["confirm_event"].wait(timeout=confirmation_timeout_s)
             with jobs_lock:
-                if not got_reply:
+                if not got_reply or job["abandoned"]:
                     job["abandoned"] = True
                     jobs.pop(job_id, None)
                     return False
-                if job["abandoned"]:
-                    return False
                 return bool(job["confirm_decision"])
+
+        def _request_clarification(payload: Dict[str, Any]) -> Dict[str, Any]:
+            with jobs_lock:
+                if job["abandoned"]:
+                    return {"choice": "skip"}
+                job["clarification"] = payload
+                job["status"] = "needs_clarification"
+                job["clarify_event"].clear()
+            job["ready_event"].set()
+
+            got_reply = job["clarify_event"].wait(timeout=confirmation_timeout_s)
+            with jobs_lock:
+                if not got_reply or job["abandoned"]:
+                    job["abandoned"] = True
+                    jobs.pop(job_id, None)
+                    return {"choice": "skip"}
+                return dict(job["clarify_decision"] or {"choice": "skip"})
 
         def _record_session_digest(out: Dict[str, Any]) -> None:
             answer_text = str(out.get("answer") or "").strip()
@@ -412,15 +445,25 @@ def create_app(
             t0 = time.time()
             try:
                 if resolved_mode == "unified":
-                    out = run_unified(
-                        message=message,
-                        date_str=date_str,
-                        image_path=saved_image_path,
-                        confirm_handler=lambda a, args: _request_confirmation(a, args, ""),
-                        model_name=model_name,
-                        auto_fallback=auto_fallback,
-                        conversation_history=history_snapshot,
-                    )
+                    unified_kwargs: Dict[str, Any] = {
+                        "message": message,
+                        "date_str": date_str,
+                        "image_path": saved_image_path,
+                        "confirm_handler": lambda a, args: _request_confirmation(a, args, ""),
+                        "model_name": model_name,
+                        "auto_fallback": auto_fallback,
+                        "conversation_history": history_snapshot,
+                    }
+                    try:
+                        sig = inspect.signature(run_unified)
+                        accepts_clarify = "clarification_handler" in sig.parameters or any(
+                            p.kind == inspect.Parameter.VAR_KEYWORD for p in sig.parameters.values()
+                        )
+                    except (TypeError, ValueError):
+                        accepts_clarify = False
+                    if accepts_clarify:
+                        unified_kwargs["clarification_handler"] = _request_clarification
+                    out = run_unified(**unified_kwargs)
                 elif resolved_mode == "vision":
                     assert saved_image_path is not None
                     out = run_vision(
@@ -463,6 +506,8 @@ def create_app(
             finally:
                 if saved_image_path is not None:
                     saved_image_path.unlink(missing_ok=True)
+                for extra_img in clarify_upload_paths:
+                    extra_img.unlink(missing_ok=True)
                 with jobs_lock:
                     if job["abandoned"]:
                         jobs.pop(job_id, None)
@@ -491,6 +536,61 @@ def create_app(
         job["confirm_event"].set()
         return await _await_job_transition(job_id, job, jobs, jobs_lock, confirmation_timeout_s)
 
+    async def post_clarify(request: Any) -> JSONResponse:
+        content_type = (request.headers.get("content-type") or "").lower()
+        uploaded_path: Optional[Path] = None
+        if "multipart/form-data" in content_type:
+            try:
+                form = await request.form()
+            except Exception:
+                return JSONResponse({"error": "Invalid multipart form request."}, status_code=400)
+            job_id = str(form.get("job_id") or "").strip()
+            choice = str(form.get("choice") or "skip").strip()
+            custom_text = str(form.get("custom_text") or "").strip()
+            upload = form.get("image")
+            if isinstance(upload, UploadFile) and (upload.filename or "").strip():
+                try:
+                    uploaded_path = await run_in_threadpool(
+                        validate_and_save_upload, upload, active_upload_dir
+                    )
+                except ValueError as exc:
+                    return JSONResponse({"error": str(exc)}, status_code=400)
+        else:
+            try:
+                body = await request.json()
+            except Exception:
+                return JSONResponse({"error": "Invalid JSON body."}, status_code=400)
+            job_id = str(body.get("job_id") or "").strip()
+            choice = str(body.get("choice") or "skip").strip()
+            custom_text = str(body.get("custom_text") or "").strip()
+
+        if choice not in {"accept_estimate", "custom_input", "skip"}:
+            if uploaded_path is not None:
+                uploaded_path.unlink(missing_ok=True)
+            return JSONResponse({"error": f"Invalid clarification choice '{choice}'."}, status_code=400)
+
+        with jobs_lock:
+            job = jobs.get(job_id)
+            if job is None:
+                if uploaded_path is not None:
+                    uploaded_path.unlink(missing_ok=True)
+                return JSONResponse({"error": "Clarification session expired or not found."}, status_code=404)
+            if job["status"] != "needs_clarification":
+                if uploaded_path is not None:
+                    uploaded_path.unlink(missing_ok=True)
+                return JSONResponse({"error": "No pending clarification for this session."}, status_code=409)
+            if uploaded_path is not None:
+                job["clarify_upload_paths"].append(uploaded_path)
+            job["ready_event"].clear()
+            job["clarify_decision"] = {
+                "choice": choice,
+                "custom_text": custom_text,
+                "image_path": str(uploaded_path) if uploaded_path is not None else "",
+            }
+            job["status"] = "running"
+        job["clarify_event"].set()
+        return await _await_job_transition(job_id, job, jobs, jobs_lock, confirmation_timeout_s)
+
     async def post_replay(request: Any) -> JSONResponse:
         events = await run_in_threadpool(replay_backup_demo, BACKUP_TRACE_PATH)
         return JSONResponse({
@@ -509,6 +609,7 @@ def create_app(
         Route("/api/state", get_state, methods=["GET"]),
         Route("/api/chat", post_chat, methods=["POST"]),
         Route("/api/confirm", post_confirm, methods=["POST"]),
+        Route("/api/clarify", post_clarify, methods=["POST"]),
         Route("/api/replay", post_replay, methods=["POST"]),
     ]
     async def _no_stale_static_cache(request: Any, call_next: Any) -> Any:

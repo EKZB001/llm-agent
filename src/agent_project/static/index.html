@@ -12,197 +12,371 @@
       }
     } catch (_) {}
   </script>
-  <title>MacroTrack AI — Multimodal Nutrition &amp; Fitness Agent</title>
+  <title>MacroTrack AI — macOS Liquid Glass</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0%25' stop-color='%23007aff'/%3E%3Cstop offset='100%25' stop-color='%231b3a6b'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='64' height='64' rx='18' fill='url(%23g)'/%3E%3Ctext x='50%25' y='54%25' dominant-baseline='middle' text-anchor='middle' fill='white' font-family='system-ui,sans-serif' font-weight='700' font-size='34'%3EM%3C/text%3E%3C/svg%3E">
   <link rel="stylesheet" href="/static/styles.css">
 </head>
 <body>
-  <div class="app-shell">
-    <aside id="sidebar" class="sidebar" aria-label="Workspace controls">
-      <div class="brand-row">
-        <div class="brand-title-wrap">
-          <div class="spark-badge" aria-hidden="true">M</div>
-          <div>
-            <div class="brand-name">MacroTrack AI</div>
-            <div class="brand-sub">Multimodal &amp; RAG Agent</div>
+  <!-- Layered ambient macOS wallpaper orbs for authentic Liquid Glass vibrancy -->
+  <div class="ambient-bg" aria-hidden="true">
+    <span class="orb orb-1"></span>
+    <span class="orb orb-2"></span>
+    <span class="orb orb-3"></span>
+  </div>
+
+  <!-- Full-Width macOS Split-View Window Shell -->
+  <div id="app-shell" class="app-shell">
+    <div id="drawer-backdrop" class="drawer-backdrop" aria-hidden="true"></div>
+
+    <!-- Persistent Translucent Left Workspace Sidebar (Finder-inspired; drawer on <960px) -->
+    <aside id="sidebar" class="workspace-sidebar" aria-label="Workspace controls">
+      <div class="sidebar-top">
+        <div class="brand-header">
+          <div class="brand-lockup">
+            <span class="spark-badge" aria-hidden="true">M</span>
+            <div class="brand-titles">
+              <div class="brand-row">
+                <span class="brand-name">MacroTrack AI</span>
+                <span id="status-pill" class="status-pill" aria-live="polite" title="Agent status">
+                  <span class="status-dot" aria-hidden="true"></span>
+                  <span id="status-text">Ready</span>
+                </span>
+              </div>
+              <div class="drawer-sub">Unified Agent · single loop</div>
+            </div>
+          </div>
+          <button id="drawer-close-btn" type="button" class="glass-icon-btn sidebar-close-btn" aria-label="Collapse sidebar">&times;</button>
+        </div>
+
+        <div class="drawer-section">
+          <div class="section-label">Session &amp; Date</div>
+          <div class="control-stack">
+            <input id="target-date" type="hidden" value="">
+            <button id="date-trigger-btn" type="button" class="control-row date-trigger-btn"
+              aria-haspopup="dialog" aria-expanded="false" aria-controls="date-popover"
+              title="Choose target log date">
+              <span>Target Date</span>
+              <span class="date-value-pill">
+                <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <rect x="3" y="4" width="18" height="18" rx="3"/>
+                  <path d="M16 2v4M8 2v4M3 10h18"/>
+                </svg>
+                <span id="date-display"></span>
+              </span>
+            </button>
+            <button id="auto-fallback-btn" type="button" class="smart-toggle-btn" role="switch" aria-checked="true"
+              title="Automatically switch to another Gemini model if the current one times out or hits a limit">
+              <span class="smart-toggle-main">
+                <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M3 12a9 9 0 0 1 15-6.7L21 8"/>
+                  <path d="M21 3v5h-5"/>
+                  <path d="M21 12a9 9 0 0 1-15 6.7L3 16"/>
+                  <path d="M3 21v-5h5"/>
+                </svg>
+                <span>Auto-switch on timeout</span>
+              </span>
+              <span id="auto-fallback-state" class="smart-toggle-state">On</span>
+            </button>
           </div>
         </div>
-      </div>
 
-      <button id="new-chat-btn" type="button" class="btn-new-chat">
-        <span>+ New Conversation</span>
-      </button>
-
-      <div class="sidebar-section">
-        <div class="section-label">Agent Engine</div>
-        <div class="capability-card" aria-label="Unified agent capabilities">
-          <div class="capability-title">Unified Agent</div>
-          <div class="capability-sub">Single loop · no mode switching</div>
-          <div class="cap-chip-row">
+        <div class="drawer-section">
+          <div class="section-label">Active Capabilities</div>
+          <div class="cap-chip-row" aria-label="Unified agent capabilities">
             <span class="cap-chip">Tools &amp; MCP</span>
             <span class="cap-chip">RAG Citations</span>
             <span class="cap-chip">Vision Guard</span>
           </div>
         </div>
-      </div>
 
-      <div class="sidebar-section">
-        <div class="date-row">
-          <label for="target-date">Target Date</label>
-          <input id="target-date" type="text" pattern="\d{2}-\d{2}-\d{4}" title="DD-MM-YYYY format">
-        </div>
-      </div>
-
-      <div class="telemetry-card" aria-live="polite">
-        <div class="telemetry-header">
-          <span>Daily Balance Snapshot</span>
-          <button id="refresh-state-btn" type="button" class="telemetry-refresh">Refresh</button>
-        </div>
-        <div class="kcal-grid">
-          <div class="kcal-stat">
-            <div id="stat-intake" class="kcal-val">0</div>
-            <div class="kcal-lbl">Intake kcal</div>
-          </div>
-          <div class="kcal-stat">
-            <div id="stat-burned" class="kcal-val">0</div>
-            <div class="kcal-lbl">Burned kcal</div>
-          </div>
-          <div class="kcal-stat">
-            <div id="stat-net" class="kcal-val">0</div>
-            <div class="kcal-lbl">Net kcal</div>
+        <div class="drawer-section">
+          <div class="section-label">Quick Prompts</div>
+          <div class="preset-list">
+            <button type="button" class="preset-btn" data-mode="unified"
+              data-prompt="I ate 200g of chicken breast and ran 45 minutes moderate pace (weight 75 kg). Calculate my net calorie balance for today.">
+              Meal + workout balance
+            </button>
+            <button type="button" class="preset-btn" data-mode="unified"
+              data-prompt="I ate 200g of chicken breast and trained strength for 60 min. Also, how much protein per kg do I need daily according to guidelines?">
+              Meal + workout + RAG citations
+            </button>
+            <button type="button" class="preset-btn" data-mode="unified"
+              data-prompt="Which WADA banned substances require a medical exemption in competitive sports?">
+              Out-of-scope abstention test
+            </button>
+            <button type="button" class="preset-btn preset-btn-sensitive" data-mode="unified"
+              data-prompt="Inspect today's daily log and delete the first logged meal.">
+              Sensitive deletion gate test
+            </button>
           </div>
         </div>
-        <div id="stat-macros" class="macro-row">
-          <span>P: 0g · C: 0g · F: 0g</span>
-          <span>0 meals · 0 workouts</span>
-        </div>
-      </div>
 
-      <div class="sidebar-section">
-        <div class="section-label">Presentation Quick Prompts</div>
-        <div class="preset-list">
-          <button type="button" class="preset-btn" data-mode="unified"
-            data-prompt="I ate 200g of chicken breast and ran 45 minutes moderate pace (weight 75 kg). Calculate my net calorie balance for today.">
-            Log meal + workout net balance
-          </button>
-          <button type="button" class="preset-btn" data-mode="unified"
-            data-prompt="How many grams of protein per kg of body weight should a strength athlete consume daily?">
-            Strength protein recommendation (RAG)
-          </button>
-          <button type="button" class="preset-btn" data-mode="unified"
-            data-prompt="I ate 200g of chicken breast and trained strength for 60 min. Also, how much protein per kg do I need daily according to guidelines?">
-            Combined meal + workout + RAG citations
-          </button>
-          <button type="button" class="preset-btn" data-mode="unified"
-            data-prompt="Which WADA banned substances require a medical exemption in competitive sports?">
-            Out-of-scope medical test (Abstention)
-          </button>
-          <button type="button" class="preset-btn" data-mode="unified"
-            data-prompt="Inspect today's daily log and delete the first logged meal.">
-            Test sensitive deletion security gate
-          </button>
+        <div class="drawer-section">
+          <button id="replay-btn" type="button" class="btn-replay">Offline Backup Replay</button>
         </div>
-      </div>
-
-      <div class="sidebar-section">
-        <div class="section-label">Offline Safety Net</div>
-        <button id="replay-btn" type="button" class="btn-replay">
-          <span>Offline Backup Replay</span>
-        </button>
       </div>
 
       <div class="sidebar-footer">
         <span>Eryk Zerbin · 494651</span>
-        <button id="theme-toggle-btn" type="button" class="icon-btn" title="Toggle light or dark theme">
-          Theme
-        </button>
+        <span>MacroTrack v6</span>
       </div>
     </aside>
 
-    <main class="main-area">
-      <header class="topbar">
-        <div class="topbar-left">
-          <button id="mobile-menu-btn" type="button" class="icon-btn mobile-menu-btn" aria-label="Toggle sidebar">
-            Menu
+    <!-- Wide Main Desktop Workspace Pane -->
+    <main class="main-workspace">
+      <!-- Integrated macOS Glass Window Toolbar -->
+      <header class="workspace-toolbar">
+        <div class="toolbar-leading">
+          <button id="mobile-menu-btn" type="button" class="glass-icon-btn" aria-controls="sidebar" aria-expanded="true"
+            title="Toggle Workspace sidebar" aria-label="Toggle Workspace sidebar">
+            <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <rect x="3" y="4" width="18" height="16" rx="3"/>
+              <path d="M9 4v16"/>
+            </svg>
           </button>
-          <div class="model-picker-wrap">
-            <label for="model-select" class="sr-only">Select Gemini Model</label>
-            <select id="model-select" name="model" class="model-select" aria-label="Model selector">
-              <option value="gemini-3.5-flash-lite" selected>Gemini 3.5 Flash-Lite</option>
-            </select>
+
+          <div class="balance-anchor">
+            <button id="balance-pill-btn" type="button" class="toolbar-pill balance-pill"
+              aria-controls="balance-popover" aria-expanded="false" aria-haspopup="dialog"
+              title="Daily calorie balance details (Intake · Burned · Net)">
+              <span class="pill-metric pill-metric-intake">
+                <span class="pill-dot pill-dot-intake" aria-hidden="true"></span>
+                <span id="pill-intake">0</span>
+              </span>
+              <span class="pill-sep" aria-hidden="true">·</span>
+              <span class="pill-metric pill-metric-burned">
+                <span class="pill-dot pill-dot-burned" aria-hidden="true"></span>
+                <span id="pill-burned" class="pill-burned">0</span>
+              </span>
+              <span class="pill-sep" aria-hidden="true">·</span>
+              <span class="pill-metric pill-metric-net">
+                <span class="pill-dot pill-dot-net" aria-hidden="true"></span>
+                <strong id="pill-net" class="pill-net">0</strong>
+              </span>
+              <svg class="pill-chevron" viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="m4 6 4 4 4-4"/>
+              </svg>
+            </button>
+
+            <div id="balance-popover" class="balance-popover" role="dialog" aria-label="Daily Balance details" hidden>
+              <div class="popover-header">
+                <div class="popover-titles">
+                  <span class="popover-title">Daily Balance</span>
+                  <span id="popover-date" class="popover-date"></span>
+                </div>
+                <button id="refresh-state-btn" type="button" class="telemetry-refresh">Refresh</button>
+              </div>
+              <div class="kcal-grid">
+                <div class="kcal-stat">
+                  <div id="stat-intake" class="kcal-val kcal-intake">0</div>
+                  <div class="kcal-lbl">Intake</div>
+                </div>
+                <div class="kcal-stat">
+                  <div id="stat-burned" class="kcal-val kcal-burned">0</div>
+                  <div class="kcal-lbl">Burned</div>
+                </div>
+                <div class="kcal-stat">
+                  <div id="stat-net" class="kcal-val kcal-net">0</div>
+                  <div class="kcal-lbl">Net kcal</div>
+                </div>
+              </div>
+              <div id="stat-macros" class="macro-row">
+                <span>P: 0g · C: 0g · F: 0g</span>
+                <span>0m · 0w</span>
+              </div>
+            </div>
           </div>
-          <label class="fallback-toggle" title="Automatically switch to the next available Gemini model if rate/quota limit (429) occurs">
-            <input id="auto-fallback-chk" type="checkbox" checked>
-            <span>Auto-fallback on 429</span>
-          </label>
         </div>
-        <div id="status-pill" class="status-pill" aria-live="polite">
-          <span class="status-dot" aria-hidden="true"></span>
-          <span id="status-text">Ready</span>
+
+        <div id="model-slot-toolbar" class="toolbar-model-slot"></div>
+
+        <div class="toolbar-trailing">
+          <button id="new-chat-btn" type="button" class="toolbar-pill new-chat-pill" title="New Conversation" aria-label="New Conversation">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M12 5v14M5 12h14"/>
+            </svg>
+            <span class="pill-btn-label">New Chat</span>
+          </button>
+
+          <button id="theme-toggle-btn" type="button" class="glass-icon-btn" title="Toggle light or dark theme" aria-label="Toggle light or dark theme">
+            <svg id="theme-icon" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="12" cy="12" r="4"/>
+              <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/>
+            </svg>
+          </button>
         </div>
       </header>
 
+      <!-- Spacious Wide Chat & Transcript Canvas -->
       <div id="transcript-wrap" class="transcript-wrap" role="log" aria-live="polite">
         <div id="transcript-inner" class="transcript-inner">
           <section id="hero" class="hero">
-            <div>
-              <h1><span class="hero-gradient">Hello, Eryk</span></h1>
-              <p>
-                Ask MacroTrack to log meals, calculate MET workouts, verify nutrition guidance with cited documents, or inspect food label photos safely.
-              </p>
+            <div class="hero-copy">
+              <h1>Hello, how can I help you?</h1>
+              <p>Track meals, workouts, nutrition labels, and cited guidance in one quiet desktop workspace.</p>
             </div>
             <div class="starter-grid">
               <button type="button" class="starter-card preset-btn" data-mode="unified"
                 data-prompt="Read today's daily log and report calories and protein.">
-                <span class="starter-tag">Tools &amp; MCP</span>
-                <span class="starter-title">Inspect Today&apos;s Macros</span>
-                <span class="starter-desc">Check logged meals, workouts, and calorie balance through policy-verified tools.</span>
+                <span class="starter-icon" aria-hidden="true">
+                  <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M3 12h4l3-7 4 14 3-7h4"/>
+                  </svg>
+                </span>
+                <span class="starter-title">Today&apos;s balance</span>
+                <span class="starter-desc">Meals, workouts &amp; net kcal progress across your day</span>
               </button>
               <button type="button" class="starter-card preset-btn" data-mode="unified"
                 data-prompt="What does creatine supplementation evidence recommend for loading and maintenance doses?">
-                <span class="starter-tag">RAG Evidence</span>
-                <span class="starter-title">Cited Nutrition Evidence</span>
-                <span class="starter-desc">Retrieve local markdown guidelines with deterministic citation verification.</span>
+                <span class="starter-icon" aria-hidden="true">
+                  <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/>
+                    <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/>
+                  </svg>
+                </span>
+                <span class="starter-title">Cited guidance</span>
+                <span class="starter-desc">Evidence-backed sports-nutrition answers with RAG citations</span>
               </button>
               <button type="button" class="starter-card" id="hero-upload-btn">
-                <span class="starter-tag">Vision Guard</span>
-                <span class="starter-title">Upload Nutrition Label Photo</span>
-                <span class="starter-desc">Attach or paste (Ctrl+V) a label photo with prompt-injection &amp; bounds guards.</span>
+                <span class="starter-icon" aria-hidden="true">
+                  <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+                    <rect x="3" y="4" width="18" height="16" rx="4"/>
+                    <circle cx="9" cy="10" r="1.5"/>
+                    <path d="m21 16-4.5-4.5a2 2 0 0 0-2.83 0L6 19"/>
+                  </svg>
+                </span>
+                <span class="starter-title">Scan a label</span>
+                <span class="starter-desc">Drop or paste a photo (Ctrl+V) for Vision Guard extraction</span>
               </button>
             </div>
           </section>
         </div>
       </div>
 
+      <!-- Docked Wide Liquid Glass Composer -->
       <section class="composer-region" aria-label="Message composer">
         <form id="chat-form" class="composer-box">
           <div id="attachment-strip" class="attachment-strip">
             <img id="attachment-thumb" class="attachment-thumb" alt="Selected image preview">
             <div class="attachment-info">
               <div id="attachment-name" class="attachment-name">label.png</div>
-              <div class="attachment-hint">Image attached — processed directly by Unified Agent with Vision Guard</div>
+              <div class="attachment-hint">Image ready · Unified Agent with Vision Guard</div>
             </div>
             <button id="attachment-remove" type="button" class="attachment-remove" aria-label="Remove attached image">&times;</button>
           </div>
 
           <div class="composer-input-row">
             <input id="image-input" type="file" accept=".png,.jpg,.jpeg,.webp,image/png,image/jpeg,image/webp" hidden>
-            <button id="attach-btn" type="button" class="circle-btn" title="Attach image (PNG, JPG, WEBP)" aria-label="Attach image">+</button>
+            <button id="attach-btn" type="button" class="circle-btn" title="Attach image (PNG, JPG, WEBP)" aria-label="Attach image">
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M12 5v14M5 12h14"/>
+              </svg>
+            </button>
             <textarea id="prompt-input" class="composer-textarea" rows="1"
-              placeholder="Ask MacroTrack, drop a nutrition label image, or press Ctrl+V to paste a screenshot..."></textarea>
-            <button id="send-btn" type="submit" class="circle-btn send" title="Send message" aria-label="Send message">&#10148;</button>
+              placeholder="Ask anything, log a meal, or drop a nutrition label..."></textarea>
+            <div id="model-slot-composer" class="composer-model-slot">
+              <label for="model-select" class="sr-only">Select Gemini Model</label>
+              <select id="model-select" name="model" class="model-select" aria-label="Model selector">
+                <button type="button" class="model-select-trigger">
+                  <selectedcontent></selectedcontent>
+                </button>
+                <option value="gemini-3.5-flash-lite" selected>Gemini 3.5 Flash-Lite</option>
+              </select>
+            </div>
+            <button id="send-btn" type="submit" class="circle-btn send" title="Send message" aria-label="Send message">
+              <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M12 19V5M5 12l7-7 7 7"/>
+              </svg>
+            </button>
           </div>
         </form>
-        <div class="composer-footnote">
-          Policy protected: conversation memory (last 5 turns + label digest) avoids re-sending images; sensitive deletions prompt for confirmation.
-        </div>
+        <div class="composer-footnote">Unified Agent · policy protected · sensitive actions require confirmation</div>
       </section>
     </main>
   </div>
 
-  <!-- Native modal dialog preserves accessibility and focus trapping -->
+  <!-- Floating macOS Liquid Glass Date Picker Popover -->
+  <div id="date-popover" class="date-popover" role="dialog" aria-label="Select target date" hidden>
+    <div class="date-pop-header">
+      <button id="date-prev-month" type="button" class="date-nav-btn" aria-label="Previous month">&lsaquo;</button>
+      <span id="date-month-label" class="date-month-label"></span>
+      <button id="date-next-month" type="button" class="date-nav-btn" aria-label="Next month">&rsaquo;</button>
+    </div>
+    <div class="date-weekdays" aria-hidden="true">
+      <span>Mo</span><span>Tu</span><span>We</span><span>Th</span><span>Fr</span><span>Sa</span><span>Su</span>
+    </div>
+    <div id="date-grid" class="date-grid"></div>
+    <div class="date-pop-footer">
+      <button id="date-today-btn" type="button" class="telemetry-refresh">Today</button>
+    </div>
+  </div>
+
+  <!-- macOS-style Stacked Liquid Glass Clarification Alert & Input Sheet (<dialog>) -->
+  <dialog id="clarify-dialog" class="clarify-dialog" aria-labelledby="clarify-title">
+    <div class="clarify-stack">
+      <div class="clarify-sheet">
+        <div class="dialog-kicker clarify-kicker">Decision Needed · Unverified Item</div>
+        <h2 id="clarify-title" class="dialog-title">Verify Product</h2>
+        <p id="clarify-reason" class="clarify-reason"></p>
+        <p id="clarify-question" class="dialog-desc"></p>
+
+        <div id="clarify-estimate-box" class="clarify-estimate-box">
+          <div class="clarify-est-head">
+            <span>Proposed Estimate</span>
+            <span id="clarify-est-portion" class="clarify-est-portion">~100 g</span>
+          </div>
+          <div class="clarify-est-grid">
+            <div><strong id="clarify-est-kcal">0</strong><span>kcal</span></div>
+            <div><strong id="clarify-est-protein">0g</strong><span>Protein</span></div>
+            <div><strong id="clarify-est-fats">0g</strong><span>Fats</span></div>
+            <div><strong id="clarify-est-carbs">0g</strong><span>Carbs</span></div>
+          </div>
+        </div>
+
+        <div class="dialog-actions clarify-actions">
+          <button id="clarify-accept-btn" type="button" class="btn-clarify-accept">Accept Estimate &amp; Save</button>
+          <button id="clarify-custom-btn" type="button" class="btn-clarify-custom">Provide Own Values (Text / Photo)</button>
+          <button id="clarify-skip-btn" type="button" class="btn-deny">Skip This Item</button>
+        </div>
+      </div>
+
+      <!-- Second glass window opening directly below the alert when user chooses Provide Own Values -->
+      <div id="clarify-input-panel" class="clarify-subsheet" hidden>
+        <div class="clarify-sub-head">
+          <span>Enter Nutrition Values or Attach Label</span>
+        </div>
+        <textarea id="clarify-custom-text" class="clarify-textarea" rows="2"
+          placeholder="e.g. 165g total, 210 kcal/100g, P: 4g, F: 11g, C: 24g..."></textarea>
+
+        <div class="clarify-upload-row">
+          <input id="clarify-image-input" type="file" accept=".png,.jpg,.jpeg,.webp,image/png,image/jpeg,image/webp" hidden>
+          <button id="clarify-image-btn" type="button" class="clarify-attach-btn">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <rect x="3" y="4" width="18" height="16" rx="3"/>
+              <circle cx="9" cy="10" r="1.4"/>
+              <path d="m21 16-4.5-4.5a2 2 0 0 0-2.83 0L6 19"/>
+            </svg>
+            <span>Attach Label Photo</span>
+          </button>
+          <div id="clarify-image-preview-wrap" class="clarify-image-preview-wrap" hidden>
+            <img id="clarify-image-thumb" class="clarify-image-thumb" alt="Clarification label preview">
+            <span id="clarify-image-name" class="clarify-image-name"></span>
+            <button id="clarify-image-remove" type="button" class="attachment-remove" aria-label="Remove clarification image">&times;</button>
+          </div>
+        </div>
+
+        <div class="clarify-sub-actions">
+          <button id="clarify-custom-cancel" type="button" class="btn-deny">Cancel</button>
+          <button id="clarify-custom-submit" type="button" class="btn-clarify-accept">Send Values &amp; Save</button>
+        </div>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- macOS-style Centered Liquid Glass Confirmation Alert Sheet -->
   <dialog id="confirm-dialog" aria-labelledby="confirm-title">
-    <div class="dialog-kicker">Sensitive Policy Gate</div>
-    <h2 id="confirm-title" class="dialog-title">Confirm Sensitive Action</h2>
+    <div class="dialog-kicker">Security Gate</div>
+    <h2 id="confirm-title" class="dialog-title">Confirm Action</h2>
     <p id="confirm-desc" class="dialog-desc">Authorize this state-modifying operation?</p>
     <pre id="confirm-args" class="dialog-args">{}</pre>
     <div class="dialog-actions">

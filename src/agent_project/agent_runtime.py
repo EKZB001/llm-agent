@@ -228,6 +228,14 @@ def run_tool_calling_loop(
                     "total_completion_tokens": total_completion_tokens,
                     "total_cost_usd": total_cost_usd,
                 })
+                if fin.get("continue_loop") and step < max_steps:
+                    nudge_text = str(fin.get("nudge_message") or "").strip()
+                    if nudge_text:
+                        messages.append({"role": "assistant", "content": draft_text})
+                        messages.append({"role": "user", "content": nudge_text})
+                        trace_entry["status"] = "NUDGE_CONTINUE"
+                        emit_trace_step(trace_entry, trace_output_path=trace_output_path)
+                        continue
                 draft_text = fin.get("answer", draft_text)
                 outcome_status = fin.get("status", outcome_status)
                 active_model = fin.get("model_used", active_model)
@@ -248,6 +256,7 @@ def run_tool_calling_loop(
 
         messages.append(message)
         trace_entry["tool_executions"] = []
+        pending_user_injections: List[Dict[str, Any]] = []
 
         for call in message.tool_calls:
             fn_name = call.function.name
@@ -256,6 +265,10 @@ def run_tool_calling_loop(
                 print(f"  -> Tool request: {fn_name}({fn_args})")
 
             tool_output = dispatch_tool(fn_name, fn_args)
+            if isinstance(tool_output, dict) and "_inject_user_message" in tool_output:
+                injected_msg = tool_output.pop("_inject_user_message")
+                if isinstance(injected_msg, dict):
+                    pending_user_injections.append(injected_msg)
             exec_rec = {"tool_name": fn_name, "arguments": fn_args, "output": tool_output}
             trace_entry["tool_executions"].append(exec_rec)
             all_tool_executions.append(exec_rec)
@@ -282,6 +295,9 @@ def run_tool_calling_loop(
                 "tool_call_id": call.id,
                 "content": json.dumps(tool_output, ensure_ascii=False),
             })
+
+        if pending_user_injections:
+            messages.extend(pending_user_injections)
 
         trace_entry["status"] = "IN_PROGRESS"
         emit_trace_step(trace_entry, trace_output_path=trace_output_path)
