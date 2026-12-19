@@ -804,3 +804,100 @@ def test_web_clarification_flow_accept_and_custom_image_cleanup(tmp_path: Path) 
     assert list(upload_dir.glob("*")) == []
 
 
+def test_discover_available_models_local_endpoint_without_api_key(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Custom/local endpoints (e.g. Ollama) discover all non-embedding models and exclude hardcoded Gemini entries."""
+    from agent_project.model_router import discover_available_models
+
+    monkeypatch.setenv("MODEL_BASE_URL", "http://localhost:11434/v1")
+    monkeypatch.delenv("MODEL_NAME", raising=False)
+    monkeypatch.setenv("MODEL_PROVIDER", "ollama")
+
+    fake_models = SimpleNamespace(
+        data=[
+            SimpleNamespace(id="llama3.2-vision:latest"),
+            SimpleNamespace(id="qwen2.5:14b"),
+            SimpleNamespace(id="nomic-embed-text:latest"),
+        ]
+    )
+    fake_client = SimpleNamespace(models=SimpleNamespace(list=lambda: fake_models))
+    monkeypatch.setattr("agent_project.config.get_openai_client", lambda **_kw: fake_client)
+
+    info = discover_available_models(api_key="mock-key", base_url="http://localhost:11434/v1")
+    ids = [m["id"] for m in info["models"]]
+    assert info["provider_kind"] == "custom"
+    assert info["live_discovery"] is True
+    assert info["default_model"] == "llama3.2-vision:latest"
+    assert ids == ["llama3.2-vision:latest", "qwen2.5:14b"]
+    assert all("gemini" not in mid for mid in ids)
+
+    # Fallback pool uses discovered local models and NEVER falls back to hardcoded Gemini IDs
+    assert build_candidate_models("llama3.2-vision:latest", auto_fallback=True) == [
+        "llama3.2-vision:latest",
+        "qwen2.5:14b",
+    ]
+
+
+def test_model_router_local_model_never_uses_gemini_fallback_and_fails_fast_on_404(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A single local model neither appends Gemini fallbacks nor wastes retries sleeping on 404."""
+    monkeypatch.setenv("MODEL_BASE_URL", "http://127.0.0.1:1234/v1")
+    monkeypatch.setenv("MODEL_NAME", "custom-local-vlm")
+
+    assert build_candidate_models("custom-local-vlm", auto_fallback=True) == ["custom-local-vlm"]
+
+    class _Local404Client:
+        def __init__(self) -> None:
+            self.attempts = 0
+            self.chat = self
+            self.completions = self
+
+        def create(self, **kwargs: Any) -> Any:
+            self.attempts += 1
+            err = RuntimeError("Error code: 404 - model not found")
+            err.status_code = 404  # type: ignore[attr-defined]
+            raise err
+
+    client = _Local404Client()
+    sleep_calls: List[float] = []
+    with pytest.raises(RuntimeError, match="404"):
+        call_chat_completion_with_fallback(
+            client,
+            preferred_model="custom-local-vlm",
+            auto_fallback=True,
+            sleep_fn=sleep_calls.append,
+            messages=[{"role": "user", "content": "Hello"}],
+        )
+    assert client.attempts == 1
+    assert sleep_calls == []
+
+
+def test_web_ui_accepts_long_local_huggingface_model_id(tmp_path: Path) -> None:
+    """Web UI accepts valid long HuggingFace / Ollama / OpenRouter identifiers."""
+    long_id = "hf.co/bartowski/Qwen2.5-VL-7B-Instruct-GGUF/Qwen2.5-VL-7B-Instruct-Q4_K_M.gguf"
+    seen_models: List[str] = []
+
+    def mock_unified(**kwargs: Any) -> Dict[str, Any]:
+        seen_models.append(kwargs["model_name"])
+        return {
+            "answer": "OK",
+            "status": "COMPLETED",
+            "mode_used": "unified",
+            "model_used": kwargs["model_name"],
+            "steps": 1,
+            "prompt_tokens": 10,
+            "completion_tokens": 5,
+            "cost_usd": 0.0,
+            "tool_executions": [],
+            "blocked_actions": [],
+            "citations": [],
+        }
+
+    app = create_app(unified_runner=mock_unified, upload_dir=tmp_path / "uploads")
+    client = TestClient(app)
+    resp = client.post("/api/chat", data={"message": "hello", "model": long_id, "mode": "unified"})
+    assert resp.status_code == 200
+    assert seen_models == [long_id]
+
+
+

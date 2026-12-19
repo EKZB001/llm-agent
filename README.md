@@ -104,13 +104,14 @@ The Stage 1 ReAct agent follows the Reason -> Act -> Observe cycle:
    ```
 
 ### Configuration
-Create a `.env` file in the root directory:
+Create a `.env` file in the root directory (works with Google AI Studio **or** any OpenAI-compatible/local server such as Ollama, LM Studio, or vLLM):
 ```env
 MODEL_API_KEY=your_google_ai_studio_api_key
 MODEL_BASE_URL=https://generativelanguage.googleapis.com/v1beta/openai/
 MODEL_NAME=gemini-3.5-flash-lite
 MODEL_PROVIDER=google-ai-studio
 ```
+> **Local / Custom OpenAI-Compatible Models:** Point `MODEL_BASE_URL` to your local server (e.g., `http://localhost:11434/v1` for Ollama) and optionally set `MODEL_NAME` and `MODEL_PROVIDER=ollama`. The Web UI model selector dynamically discovers chat/vision models from `/v1/models` without injecting Gemini-only fallbacks.
 
 ### Running the Agent
 * **One-click Windows Web UI launcher (activates `.venv`, starts the server, and opens the browser):**
@@ -322,7 +323,7 @@ Full metrics, **3-run per-case averages**, **ambiguous worst run**, Before/After
 
 ### Quick Reproducible Commands
 ```bash
-# 1. Run full offline unit & safety test suite (Meetings 1-5 + Web UI: 68 tests)
+# 1. Run full offline unit & safety test suite (Meetings 1-5 + Unified Agent + Web UI)
 python -m pytest
 
 # 2. Run Stage 5 unified E2E demo (live against API) or offline backup replay

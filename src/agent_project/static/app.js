@@ -398,12 +398,15 @@
       (data.models || []).forEach((model) => {
         const opt = document.createElement("option");
         opt.value = model.id;
-        opt.textContent = `${model.label || model.id} (${model.tier || "Gemini"})`;
+        opt.textContent = `${model.label || model.id} (${model.tier || "Endpoint"})`;
         if (model.id === currentVal) {
           opt.selected = true;
         }
         modelSelect.appendChild(opt);
       });
+      if (currentVal && Array.from(modelSelect.options).some((o) => o.value === currentVal)) {
+        modelSelect.value = currentVal;
+      }
 
       setStatus(data.live_discovery ? "Live" : "Ready");
     } catch (_) {
@@ -812,7 +815,7 @@
       {
         mode_used: selectedMode,
         status: "ERROR",
-        answer: `Request failed: ${errMessage}\n\nTip: Switch to another Gemini model above or use **Offline Backup Replay** in the sidebar.`,
+        answer: `Request failed: ${errMessage}\n\nTip: Switch to another available model above or use **Offline Backup Replay** in the sidebar.`,
         steps: 0,
         prompt_tokens: 0,
         completion_tokens: 0,

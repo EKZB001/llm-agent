@@ -50,7 +50,7 @@ _build_confirmation_details = build_confirmation_details
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 DEFAULT_UPLOAD_DIR = PROJECT_ROOT / "traces" / "web_uploads"
-_MODEL_ID_RE = re.compile(r"^[A-Za-z0-9._:/-]{1,80}$")
+_MODEL_ID_RE = re.compile(r"^[A-Za-z0-9._:/@+-]{1,160}$")
 
 # ============================================================================
 # 1. DEFAULT AGENT RUNNERS (Unified default + legacy runners for tests/CLI)

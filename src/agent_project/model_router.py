@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import threading
 import time
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
@@ -28,6 +29,24 @@ CURATED_MODELS: List[Dict[str, str]] = [
 ]
 
 
+_NON_CHAT_MODEL_HINTS = (
+    "embedding",
+    "embed",
+    "whisper",
+    "tts",
+    "dall-e",
+    "rerank",
+    "moderation",
+    "imagen",
+    "veo",
+    "aqa",
+    "lyria",
+)
+
+_DISCOVERY_LOCK = threading.Lock()
+_CACHED_ENDPOINT_MODELS: Dict[str, List[str]] = {}
+
+
 def get_default_model() -> str:
     """Return the configured default model identifier from environment."""
     return os.getenv("MODEL_NAME", "gemini-3.5-flash-lite")
@@ -36,6 +55,45 @@ def get_default_model() -> str:
 def get_curated_model_ids() -> List[str]:
     """Return ordered list of curated MacroTrack model IDs."""
     return [entry["id"] for entry in CURATED_MODELS]
+
+
+def is_google_gemini_endpoint(
+    base_url: Optional[str] = None,
+    model_name: Optional[str] = None,
+    provider: Optional[str] = None,
+) -> bool:
+    """Detect whether the active config targets Google AI Studio / Gemini rather than a custom/local endpoint."""
+    eff_url = (
+        base_url
+        if base_url is not None
+        else (os.getenv("MODEL_BASE_URL") or os.getenv("OPENAI_BASE_URL") or "")
+    ).strip().lower()
+    if eff_url and "generativelanguage.googleapis.com" not in eff_url:
+        return False
+
+    eff_prov = (
+        provider if provider is not None else os.getenv("MODEL_PROVIDER", "")
+    ).strip().lower()
+    if eff_prov and "google" not in eff_prov and "gemini" not in eff_prov:
+        return False
+
+    eff_model = (
+        model_name if model_name is not None else os.getenv("MODEL_NAME", "")
+    ).strip().lower()
+    if eff_model and "gemini" not in eff_model:
+        return False
+
+    return True
+
+
+def _is_chat_candidate_id(model_id: str, *, is_google: bool) -> bool:
+    """Filter out non-chat utility models; restrict Google list to flash/pro chat variants."""
+    low = model_id.strip().lower()
+    if not low or any(hint in low for hint in _NON_CHAT_MODEL_HINTS):
+        return False
+    if is_google:
+        return "gemini" in low and ("flash" in low or "pro" in low)
+    return True
 
 
 def build_candidate_models(
@@ -49,7 +107,15 @@ def build_candidate_models(
     if not auto_fallback:
         return ordered
 
-    pool = list(fallback_models) if fallback_models is not None else get_curated_model_ids()
+    if fallback_models is not None:
+        pool = list(fallback_models)
+    elif is_google_gemini_endpoint(model_name=primary):
+        pool = get_curated_model_ids()
+    else:
+        eff_url = (os.getenv("MODEL_BASE_URL") or os.getenv("OPENAI_BASE_URL") or "").strip() or "__default__"
+        with _DISCOVERY_LOCK:
+            pool = list(_CACHED_ENDPOINT_MODELS.get(eff_url, []))
+
     for candidate in pool:
         cand = candidate.strip()
         if cand and cand not in ordered:
@@ -137,12 +203,14 @@ def call_chat_completion_with_fallback(
                     )
                     break
 
-                if is_model_unavailable_error(exc) and has_next_candidate:
-                    print(
-                        f"  [Model Router] Model '{candidate_model}' unavailable (404). "
-                        f"Skipping to '{candidates[idx + 1]}'..."
-                    )
-                    break
+                if is_model_unavailable_error(exc):
+                    if has_next_candidate:
+                        print(
+                            f"  [Model Router] Model '{candidate_model}' unavailable (404). "
+                            f"Skipping to '{candidates[idx + 1]}'..."
+                        )
+                        break
+                    raise
 
                 if attempt + 1 < max_attempts:
                     wait_time = 15 if is_quota_error(exc) else 3 * (attempt + 1)
@@ -167,55 +235,99 @@ def discover_available_models(
     api_key: Optional[str] = None,
     base_url: Optional[str] = None,
 ) -> Dict[str, Any]:
-    """Return curated model options enriched with live provider discovery when reachable."""
-    default_id = get_default_model()
-    curated = [dict(m) for m in CURATED_MODELS]
-    known_ids = {m["id"] for m in curated}
-
-    if default_id not in known_ids:
-        curated.insert(
-            0,
-            {
-                "id": default_id,
-                "label": default_id,
-                "tier": "Configured Default",
-                "description": "Active MODEL_NAME from .env configuration.",
-            },
-        )
-        known_ids.add(default_id)
+    """Return available model options for Google AI Studio or custom/local OpenAI-compatible servers."""
+    default_id = get_default_model().strip()
+    explicit_model_env = "MODEL_NAME" in os.environ and bool(os.getenv("MODEL_NAME", "").strip())
+    effective_key = api_key if api_key is not None else (os.getenv("MODEL_API_KEY") or os.getenv("OPENAI_API_KEY") or "")
+    effective_url = base_url if base_url is not None else (os.getenv("MODEL_BASE_URL") or os.getenv("OPENAI_BASE_URL"))
+    clean_url = (effective_url or "").strip()
+    is_google = is_google_gemini_endpoint(
+        base_url=clean_url,
+        model_name=default_id if explicit_model_env else "",
+    )
 
     live_ids: List[str] = []
     live_error: Optional[str] = None
-    effective_key = api_key if api_key is not None else (os.getenv("MODEL_API_KEY") or os.getenv("OPENAI_API_KEY") or "")
-    effective_url = base_url if base_url is not None else (os.getenv("MODEL_BASE_URL") or os.getenv("OPENAI_BASE_URL"))
+    should_query_live = (bool(effective_key) and effective_key != "mock-key") or bool(clean_url)
 
-    if effective_key and effective_key != "mock-key":
+    if should_query_live:
         try:
             from agent_project.config import get_openai_client
 
-            client = get_openai_client(api_key=effective_key, base_url=effective_url, timeout=3.0)
+            client = get_openai_client(
+                api_key=effective_key or "local-key",
+                base_url=clean_url or None,
+                timeout=3.0,
+            )
             listed = client.models.list()
             for item in getattr(listed, "data", []) or []:
-                mid = str(getattr(item, "id", "") or "").replace("models/", "")
-                if mid and "gemini" in mid.lower() and "embedding" not in mid.lower():
+                raw_id = str(getattr(item, "id", "") or "").strip()
+                mid = raw_id[len("models/"):] if raw_id.startswith("models/") else raw_id
+                if _is_chat_candidate_id(mid, is_google=is_google):
                     live_ids.append(mid)
-            for mid in sorted(set(live_ids)):
-                if mid not in known_ids and ("flash" in mid.lower() or "pro" in mid.lower()):
-                    curated.append(
-                        {
-                            "id": mid,
-                            "label": mid,
-                            "tier": "Provider Listed",
-                            "description": "Discovered dynamically from connected endpoint.",
-                        }
-                    )
-                    known_ids.add(mid)
         except Exception as exc:
             live_error = str(exc)
 
+    unique_live = list(dict.fromkeys(live_ids)) if not is_google else sorted(set(live_ids))
+    with _DISCOVERY_LOCK:
+        _CACHED_ENDPOINT_MODELS[clean_url or "__default__"] = list(unique_live)
+
+    if is_google:
+        models = [dict(m) for m in CURATED_MODELS]
+        known_ids = {m["id"] for m in models}
+        if default_id and default_id not in known_ids:
+            models.insert(
+                0,
+                {
+                    "id": default_id,
+                    "label": default_id,
+                    "tier": "Configured Default",
+                    "description": "Active MODEL_NAME from .env configuration.",
+                },
+            )
+            known_ids.add(default_id)
+        for mid in unique_live:
+            if mid not in known_ids:
+                models.append(
+                    {
+                        "id": mid,
+                        "label": mid,
+                        "tier": "Provider Listed",
+                        "description": "Discovered dynamically from connected endpoint.",
+                    }
+                )
+                known_ids.add(mid)
+    else:
+        if not explicit_model_env and unique_live and default_id not in unique_live:
+            default_id = unique_live[0]
+        models = []
+        known_ids = set()
+        if default_id and (explicit_model_env or not unique_live or default_id in unique_live):
+            models.append(
+                {
+                    "id": default_id,
+                    "label": default_id,
+                    "tier": "Configured Default",
+                    "description": "Active model on connected endpoint.",
+                }
+            )
+            known_ids.add(default_id)
+        for mid in unique_live:
+            if mid not in known_ids:
+                models.append(
+                    {
+                        "id": mid,
+                        "label": mid,
+                        "tier": "Provider Listed",
+                        "description": "Discovered dynamically from connected endpoint.",
+                    }
+                )
+                known_ids.add(mid)
+
     return {
         "default_model": default_id,
-        "models": curated,
-        "live_discovery": bool(live_ids),
+        "models": models,
+        "live_discovery": bool(unique_live),
         "live_error": live_error,
+        "provider_kind": "google" if is_google else "custom",
     }
