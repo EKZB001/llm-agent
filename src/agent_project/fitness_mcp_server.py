@@ -53,16 +53,37 @@ def _save_workouts(workouts: List[Dict[str, Any]]) -> None:
     _atomic_write_json(WORKOUTS_FILE, workouts)
 
 
+_EXERCISE_ALIASES: Dict[str, str] = {
+    "weightlifting": "strength training",
+    "weight lifting": "strength training",
+    "lifting weights": "strength training",
+    "siłownia": "gym",
+    "trening siłowy": "strength training",
+    "bieganie": "running",
+    "rower": "cycling",
+    "pływanie": "swimming",
+    "spacer": "walking",
+    "szybki marsz": "brisk walking",
+}
+
+
 def _match_exercise(clean_name: str, exercises: List[Dict[str, Any]]) -> Dict[str, Any] | None:
-    """Match an exercise preferring exact match, then longest whole-word/substring match."""
-    exact = next((ex for ex in exercises if ex["name"].strip().lower() == clean_name), None)
+    """Match an exercise preferring aliases/exact match, then longest whole-word/substring match."""
+    canonical = _EXERCISE_ALIASES.get(clean_name, clean_name)
+    exact = next((ex for ex in exercises if ex["name"].strip().lower() == canonical), None)
     if exact:
         return exact
+
+    for alias, target in _EXERCISE_ALIASES.items():
+        if alias in clean_name:
+            aliased = next((ex for ex in exercises if ex["name"].strip().lower() == target), None)
+            if aliased:
+                return aliased
 
     word_matches = [
         ex
         for ex in exercises
-        if re.search(rf"\b{re.escape(ex['name'].strip().lower())}\b", clean_name)
+        if re.search(rf"\b{re.escape(ex['name'].strip().lower())}\b", canonical)
     ]
     if word_matches:
         return max(word_matches, key=lambda ex: len(ex["name"]))
@@ -70,7 +91,7 @@ def _match_exercise(clean_name: str, exercises: List[Dict[str, Any]]) -> Dict[st
     partial_matches = [
         ex
         for ex in exercises
-        if ex["name"].strip().lower() in clean_name or clean_name in ex["name"].strip().lower()
+        if ex["name"].strip().lower() in canonical or canonical in ex["name"].strip().lower()
     ]
     if partial_matches:
         return max(partial_matches, key=lambda ex: len(ex["name"]))

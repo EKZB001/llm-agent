@@ -577,6 +577,10 @@ def test_web_ui_model_validation_rag_routing_and_cost_consistency(tmp_path: Path
     assert should_route_to_rag("I had 200g of protein bar") is False
     assert should_route_to_rag("Zjadłem 150g skyru") is False
     assert should_route_to_rag("Ile białka potrzebuje sportowiec?") is True
+    assert should_route_to_rag("W jaki sposób i ile powinienem przyjmować kreatyny i białka przy treningu siłowym. Także co wiesz na temat kofeiny") is True
+    assert should_route_to_rag("How much protein post-workout?") is True
+    assert should_route_to_rag("Zapisz trening: bieg 45 min") is False
+    assert should_route_to_rag("Show my workouts") is False
 
     fake_state = {
         "final_answer": "Eat 1.6-2.2 g/kg [protein_and_macros.md#chunk-0].",

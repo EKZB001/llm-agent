@@ -472,3 +472,117 @@ def test_delete_cached_food_policy_gate_and_exact_matching(
     assert deleted["status"] == "success"
     assert deleted["result"]["status"] == "success"
     assert lookup_local_food("chocolate") == []
+
+
+def test_policy_blocks_unrealistic_nutrition_values(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Policy must block implausible/hallucinated entries like 'Zahir 10000 kcal' across write tools."""
+    monkeypatch.setattr("agent_project.tools.LOGS_DIR", tmp_path / "logs")
+    monkeypatch.setattr("agent_project.tools.DATA_DIR", tmp_path / "data")
+
+    # 1. Exact Zahir 10000 kcal payload from live presentation trace
+    zahir_res = execute_tool_with_policy(
+        "log_meal_entry",
+        json.dumps({
+            "date_str": "19-12-2026",
+            "meal_name": "Kebab zahir duży",
+            "items": [{
+                "name": "kebab zahir duży",
+                "amount_g": 1000,
+                "calories": 10000,
+                "protein": 500,
+                "fats": 400,
+                "carbs": 1000,
+                "sugars": 50,
+                "salt": 50,
+            }],
+        }),
+    )
+    assert zahir_res["status"] == "error"
+    assert zahir_res["error_type"] == "PHYSICAL_BOUNDS_VIOLATION"
+    assert read_daily_log("19-12-2026")["meals"] == []
+
+    # 2. Combined meal total exceeding 5000 kcal even if each item passes density
+    split_res = execute_tool_with_policy(
+        "log_meal_entry",
+        json.dumps({
+            "date_str": "19-12-2026",
+            "meal_name": "Huge Feast",
+            "items": [
+                {"name": "oil a", "amount_g": 350, "calories": 3000, "protein": 0, "fats": 333, "carbs": 0},
+                {"name": "oil b", "amount_g": 350, "calories": 3000, "protein": 0, "fats": 333, "carbs": 0},
+            ],
+        }),
+    )
+    assert split_res["status"] == "error"
+    assert split_res["error_type"] == "PHYSICAL_BOUNDS_VIOLATION"
+
+    # 3. Unrealistic cache_food_item (per 100g > 950 kcal or portion > 5000 kcal)
+    bad_cache_100g = execute_tool_with_policy(
+        "cache_food_item",
+        json.dumps({
+            "item_data": {
+                "name": "fake zahir",
+                "unit": "100g",
+                "calories": 1500,
+                "protein": 50,
+                "fats": 50,
+                "carbs": 100,
+            }
+        }),
+    )
+    assert bad_cache_100g["status"] == "error"
+    assert bad_cache_100g["error_type"] == "PHYSICAL_BOUNDS_VIOLATION"
+
+    bad_cache_portion = execute_tool_with_policy(
+        "cache_food_item",
+        json.dumps({
+            "item_data": {
+                "name": "mega zahir",
+                "unit": "porcja",
+                "calories": 10000,
+                "protein": 500,
+                "fats": 400,
+                "carbs": 1000,
+            }
+        }),
+    )
+    assert bad_cache_portion["status"] == "error"
+    assert bad_cache_portion["error_type"] == "PHYSICAL_BOUNDS_VIOLATION"
+
+    # 4. save_daily_log also blocks > 5000 kcal meal
+    bad_save = execute_tool_with_policy(
+        "save_daily_log",
+        json.dumps({
+            "date_str": "19-12-2026",
+            "updated_log": {
+                "date": "19-12-2026",
+                "meals": [{"meal_id": "m1", "name": "Zahir", "calories": 10000}],
+            },
+        }),
+        confirm_handler=lambda _t, _a: True,
+    )
+    assert bad_save["status"] == "error"
+    assert bad_save["error_type"] == "PHYSICAL_BOUNDS_VIOLATION"
+
+    # 5. Legitimate high-calorie meal (e.g., 1200 kcal kebab) still passes
+    ok_res = execute_tool_with_policy(
+        "log_meal_entry",
+        json.dumps({
+            "date_str": "19-12-2026",
+            "meal_name": "Kebab",
+            "items": [{
+                "name": "kebab",
+                "amount_g": 450,
+                "calories": 1000,
+                "protein": 50,
+                "fats": 40,
+                "carbs": 100,
+                "sugars": 5,
+                "salt": 4.5,
+            }],
+        }),
+    )
+    assert ok_res["status"] == "success"

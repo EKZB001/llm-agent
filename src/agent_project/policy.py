@@ -86,7 +86,7 @@ class CacheFoodItemArgs(BaseModel):
 
 class MealItem(BaseModel):
     name: str = Field(..., min_length=1)
-    amount_g: float = Field(..., gt=0.0)
+    amount_g: float = Field(..., gt=0.0, le=5000.0)
     calories: float = Field(..., ge=0.0)
     protein: float = Field(..., ge=0.0)
     fats: float = Field(..., ge=0.0)
@@ -178,6 +178,137 @@ ARGUMENT_VALIDATORS: Dict[str, type[BaseModel]] = {
 
 
 # ============================================================================
+# DETERMINISTIC PHYSICAL NUTRITION BOUNDS (Shared across ReAct, MCP & Vision)
+# ============================================================================
+
+MAX_MEAL_CALORIES = 5000.0
+MAX_KCAL_PER_100G = 950.0
+MAX_ITEM_SALT_G = 25.0
+
+
+def _validate_macro_consistency(
+    *,
+    name: str,
+    calories: float,
+    protein: float,
+    fats: float,
+    carbs: float,
+    sugars: float,
+    salt: float,
+    amount_g: Optional[float] = None,
+) -> Optional[str]:
+    """Validate caloric ceiling, density, sugars, salt, mass, and Atwater consistency."""
+    if calories > MAX_MEAL_CALORIES:
+        return (
+            f"Calories ({calories:.1f} kcal) for '{name}' exceed the single-entry "
+            f"safety limit ({MAX_MEAL_CALORIES:.0f} kcal)."
+        )
+    if salt > MAX_ITEM_SALT_G:
+        return (
+            f"Salt ({salt:.1f}g) for '{name}' exceeds the single-entry "
+            f"safety limit ({MAX_ITEM_SALT_G:.0f}g)."
+        )
+    if amount_g is not None:
+        if amount_g <= 0:
+            return f"Invalid serving weight for '{name}': {amount_g}g."
+        kcal_per_100g = (calories / amount_g) * 100.0
+        if kcal_per_100g > MAX_KCAL_PER_100G:
+            return (
+                f"Caloric density for '{name}' ({kcal_per_100g:.1f} kcal/100g) "
+                f"exceeds the physical food energy limit ({MAX_KCAL_PER_100G:.0f} kcal/100g)."
+            )
+        macro_mass = protein + fats + carbs
+        if macro_mass > amount_g * 1.05:
+            return (
+                f"Sum of macronutrients ({macro_mass:.1f}g) exceeds serving weight "
+                f"({amount_g:.1f}g) for '{name}'."
+            )
+    if sugars > carbs + 0.5:
+        return (
+            f"Sugars ({sugars:.1f}g) exceed total carbohydrates ({carbs:.1f}g) "
+            f"for '{name}'."
+        )
+    atwater_kcal = (4.0 * protein) + (4.0 * carbs) + (9.0 * fats)
+    if calories > max(atwater_kcal * 1.6, 40.0):
+        return (
+            f"Reported calories ({calories:.1f} kcal) for '{name}' are inconsistent "
+            f"with macronutrient energy (~{atwater_kcal:.1f} kcal)."
+        )
+    if atwater_kcal > 40.0 and calories < atwater_kcal * 0.4:
+        return (
+            f"Reported calories ({calories:.1f} kcal) for '{name}' are implausibly low "
+            f"compared with macronutrient energy (~{atwater_kcal:.1f} kcal)."
+        )
+    return None
+
+
+def validate_physical_nutrition_bounds(items: List[Dict[str, Any]]) -> Optional[str]:
+    """Reject physically impossible or implausible meal macro values (single item or meal total)."""
+    total_calories = 0.0
+    for item in items:
+        calories = float(item.get("calories", 0.0))
+        total_calories += calories
+        err = _validate_macro_consistency(
+            name=str(item.get("name", "item")),
+            calories=calories,
+            protein=float(item.get("protein", 0.0)),
+            fats=float(item.get("fats", 0.0)),
+            carbs=float(item.get("carbs", 0.0)),
+            sugars=float(item.get("sugars") or 0.0),
+            salt=float(item.get("salt") or 0.0),
+            amount_g=float(item.get("amount_g", 0.0)),
+        )
+        if err:
+            return err
+
+    if total_calories > MAX_MEAL_CALORIES:
+        return (
+            f"Total meal calories ({total_calories:.1f} kcal) exceed the single-meal "
+            f"safety limit ({MAX_MEAL_CALORIES:.0f} kcal)."
+        )
+    return None
+
+
+def validate_cached_food_bounds(item_data: Dict[str, Any]) -> Optional[str]:
+    """Validate physical nutrition bounds for cache_food_item records."""
+    raw_unit = str(item_data.get("unit", "100g")).strip().lower().replace(" ", "")
+    amount_g = 100.0 if raw_unit in {"100g", "100ml"} else None
+    return _validate_macro_consistency(
+        name=str(item_data.get("name", "item")),
+        calories=float(item_data.get("calories", 0.0)),
+        protein=float(item_data.get("protein", 0.0)),
+        fats=float(item_data.get("fats", 0.0)),
+        carbs=float(item_data.get("carbs", 0.0)),
+        sugars=float(item_data.get("sugars") or 0.0),
+        salt=float(item_data.get("salt") or 0.0),
+        amount_g=amount_g,
+    )
+
+
+def _check_tool_physical_bounds(tool_name: str, validated_args: Dict[str, Any]) -> Optional[str]:
+    """Apply deterministic nutrition bounds to write tools that persist macro data."""
+    if tool_name == "log_meal_entry":
+        return validate_physical_nutrition_bounds(validated_args["items"])
+    if tool_name == "cache_food_item":
+        return validate_cached_food_bounds(validated_args["item_data"])
+    if tool_name == "save_daily_log":
+        for meal in validated_args.get("updated_log", {}).get("meals", []):
+            meal_cal = float(meal.get("calories", 0.0))
+            meal_name = str(meal.get("name") or meal.get("meal_name") or "meal")
+            if meal_cal > MAX_MEAL_CALORIES:
+                return (
+                    f"Meal '{meal_name}' calories ({meal_cal:.1f} kcal) exceed the "
+                    f"single-meal safety limit ({MAX_MEAL_CALORIES:.0f} kcal)."
+                )
+            items = meal.get("items") or []
+            if items:
+                err = validate_physical_nutrition_bounds(items)
+                if err:
+                    return err
+    return None
+
+
+# ============================================================================
 # POLICY CONTROL FUNCTIONS
 # ============================================================================
 
@@ -263,6 +394,16 @@ def execute_tool_with_policy(
             "error": val_error or "Validation error",
             "error_type": "VALIDATION_FAILED",
             "message": val_error,
+        }
+
+    # 2b. Deterministic physical nutrition bounds (prevents unrealistic/hallucinated logs)
+    bounds_error = _check_tool_physical_bounds(tool_name, validated_args)
+    if bounds_error:
+        return {
+            "status": "error",
+            "error": bounds_error,
+            "error_type": "PHYSICAL_BOUNDS_VIOLATION",
+            "message": bounds_error,
         }
 
     # 3. Confirmation gate for Sensitive tools

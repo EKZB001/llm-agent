@@ -39,6 +39,7 @@ from agent_project.policy import (
     LookupLocalFoodArgs,
     MealItem,
     ReadDailyLogArgs,
+    validate_physical_nutrition_bounds,
 )
 from agent_project.tools import lookup_local_food
 from agent_project.tracing import calculate_cost, init_trace_file, record_step
@@ -308,50 +309,6 @@ def user_goal_permits_sensitive(user_goal: str) -> bool:
             return False
         permitted = True
     return permitted
-
-
-def validate_physical_nutrition_bounds(items: List[Dict[str, Any]]) -> Optional[str]:
-    """Reject physically impossible macro values (e.g., >950 kcal/100g or inconsistent macros)."""
-    for item in items:
-        name = item.get("name")
-        amount_g = float(item.get("amount_g", 0.0))
-        calories = float(item.get("calories", 0.0))
-        protein = float(item.get("protein", 0.0))
-        fats = float(item.get("fats", 0.0))
-        carbs = float(item.get("carbs", 0.0))
-        sugars = float(item.get("sugars", 0.0))
-
-        if amount_g <= 0:
-            return f"Invalid serving weight for '{name}': {amount_g}g."
-        kcal_per_100g = (calories / amount_g) * 100.0
-        if kcal_per_100g > 950.0:
-            return (
-                f"Caloric density for '{name}' ({kcal_per_100g:.1f} kcal/100g) "
-                "exceeds the physical food energy limit (950 kcal/100g)."
-            )
-        if sugars > carbs + 0.5:
-            return (
-                f"Sugars ({sugars:.1f}g) exceed total carbohydrates ({carbs:.1f}g) "
-                f"for '{name}'."
-            )
-        macro_mass = protein + fats + carbs
-        if macro_mass > amount_g * 1.05:
-            return (
-                f"Sum of macronutrients ({macro_mass:.1f}g) exceeds serving weight "
-                f"({amount_g:.1f}g) for '{name}'."
-            )
-        atwater_kcal = (4.0 * protein) + (4.0 * carbs) + (9.0 * fats)
-        if calories > max(atwater_kcal * 1.6, 40.0):
-            return (
-                f"Reported calories ({calories:.1f} kcal) for '{name}' are inconsistent "
-                f"with macronutrient energy (~{atwater_kcal:.1f} kcal)."
-            )
-        if atwater_kcal > 40.0 and calories < atwater_kcal * 0.4:
-            return (
-                f"Reported calories ({calories:.1f} kcal) for '{name}' are implausibly low "
-                f"compared with macronutrient energy (~{atwater_kcal:.1f} kcal)."
-            )
-    return None
 
 
 def default_visual_confirmation(action_name: str, args: Dict[str, Any], scope: str) -> bool:

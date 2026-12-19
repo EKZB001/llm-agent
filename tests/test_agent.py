@@ -176,6 +176,43 @@ def test_query_open_food_facts_page_size_and_ranking(monkeypatch: pytest.MonkeyP
     assert res["candidates"][0]["name"] == "Brand - Complete Item"
 
 
+def test_query_open_food_facts_search_a_licious_hits_and_list_brands(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from agent_project.tools import query_open_food_facts
+
+    mock_payload = {
+        "hits": [
+            {"product_name": "Other Snack", "brands": ["xx:Other"], "nutriments": {"energy-kcal_100g": 400}},
+            {"product_name": "Nutella", "brands": ["xx:Ferrero"], "nutriments": {"energy-kcal_100g": 539, "proteins_100g": 6.3, "fat_100g": 30.9, "carbohydrates_100g": 57.5}},
+        ]
+    }
+
+    class MockResponse:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            pass
+
+        def read(self):
+            return json.dumps(mock_payload).encode("utf-8")
+
+    seen_urls: list[str] = []
+
+    def fake_urlopen(req, timeout):
+        seen_urls.append(req.full_url)
+        return MockResponse()
+
+    monkeypatch.setattr("urllib.request.urlopen", fake_urlopen)
+
+    res = query_open_food_facts("nutella")
+    assert "search.openfoodfacts.org/search" in seen_urls[0]
+    assert res["found"] is True
+    assert res["candidates"][0]["name"] == "Ferrero - Nutella"
+    assert res["candidates"][0]["calories"] == 539.0
+
+
 # ============================================================================
 # FULL AGENT LOOP TESTS WITH MOCK OPENAI CLIENT (Meeting 1 requirement)
 # ============================================================================

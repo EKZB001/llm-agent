@@ -100,70 +100,102 @@ OFF_TIMEOUT_SECONDS = 8
 OFF_FIELDS = "product_name,product_name_en,brands,serving_quantity,nutriments"
 
 
+def _format_off_brands(raw_brands: Any) -> str:
+    """Normalize OFF brands field (string, list of strings, or None)."""
+    if isinstance(raw_brands, list):
+        cleaned = [str(b).split(":", 1)[-1].strip() for b in raw_brands if str(b).strip()]
+        return ", ".join(cleaned)
+    if isinstance(raw_brands, str):
+        return raw_brands.strip()
+    return ""
+
+
 def query_open_food_facts(product_name: str) -> Dict[str, Any]:
-    """Query Open Food Facts API for up to 15 matching products with macros, sugars, salt, and serving size."""
-    encoded_query = urllib.parse.quote(product_name.strip())
-    url = (
-        f"https://world.openfoodfacts.org/api/v2/search?"
-        f"search_terms={encoded_query}&page_size={OFF_PAGE_SIZE}&fields={OFF_FIELDS}"
-    )
+    """Query Open Food Facts Search-a-licious API (with legacy CGI fallback) for up to 15 matching products."""
+    clean_query = product_name.strip()
+    encoded_query = urllib.parse.quote(clean_query)
+    # Note: OFF /api/v2/search ignores search_terms; use search.openfoodfacts.org with cgi/search.pl fallback
+    endpoints = [
+        (
+            f"https://search.openfoodfacts.org/search?"
+            f"q={encoded_query}&page_size={OFF_PAGE_SIZE}&fields={OFF_FIELDS}"
+        ),
+        (
+            f"https://world.openfoodfacts.org/cgi/search.pl?"
+            f"search_terms={encoded_query}&search_simple=1&action=process&json=1"
+            f"&page_size={OFF_PAGE_SIZE}&fields={OFF_FIELDS}"
+        ),
+    ]
 
-    req = urllib.request.Request(
-        url,
-        headers={"User-Agent": "MacroTrackApp - Python - Version 2.0 - contact: student@example.com"},
-    )
-
-    try:
-        with urllib.request.urlopen(req, timeout=OFF_TIMEOUT_SECONDS) as response:
-            data = json.loads(response.read().decode("utf-8"))
-
-        products = data.get("products", [])
-        if not products:
-            return {
-                "found": False,
-                "message": f"Product '{product_name}' was not found in the Open Food Facts database.",
-            }
-
-        # Prefer products with explicit calorie data ahead of incomplete entries
-        ranked_products = sorted(
-            products,
-            key=lambda p: 0 if (p.get("nutriments") or {}).get("energy-kcal_100g") is not None else 1,
+    data: Dict[str, Any] | None = None
+    last_error: Exception | None = None
+    for url in endpoints:
+        req = urllib.request.Request(
+            url,
+            headers={"User-Agent": "MacroTrackApp - Python - Version 2.0 - contact: student@example.com"},
         )
+        try:
+            with urllib.request.urlopen(req, timeout=OFF_TIMEOUT_SECONDS) as response:
+                data = json.loads(response.read().decode("utf-8"))
+            break
+        except Exception as exc:
+            last_error = exc
+            continue
 
-        candidates: List[Dict[str, Any]] = []
-        for p in ranked_products[:OFF_PAGE_SIZE]:
-            nutriments = p.get("nutriments") or {}
-            raw_name = p.get("product_name") or p.get("product_name_en") or product_name
-            brand = (p.get("brands") or "").strip()
-            display_name = f"{brand} - {raw_name}".strip(" -") if brand else raw_name
+    if data is None:
+        return {"found": False, "error": f"HTTP request error: {str(last_error)}"}
 
-            serving_weight = None
-            if "serving_quantity" in p:
-                try:
-                    serving_weight = float(p["serving_quantity"])
-                except (ValueError, TypeError):
-                    serving_weight = None
-
-            candidates.append({
-                "name": display_name,
-                "unit": "100g",
-                "serving_weight_g": serving_weight,
-                "calories": round(float(nutriments.get("energy-kcal_100g") or 0.0), 1),
-                "protein": round(float(nutriments.get("proteins_100g") or 0.0), 1),
-                "fats": round(float(nutriments.get("fat_100g") or 0.0), 1),
-                "carbs": round(float(nutriments.get("carbohydrates_100g") or 0.0), 1),
-                "sugars": round(float(nutriments.get("sugars_100g") or 0.0), 1),
-                "salt": round(float(nutriments.get("salt_100g") or 0.0), 2),
-                "source": "Open Food Facts API",
-            })
-
+    products = data.get("hits") if "hits" in data else data.get("products", [])
+    products = products or []
+    if not products:
         return {
-            "found": True,
-            "count": len(candidates),
-            "candidates": candidates,
+            "found": False,
+            "message": f"Product '{product_name}' was not found in the Open Food Facts database.",
         }
-    except Exception as exc:
-        return {"found": False, "error": f"HTTP request error: {str(exc)}"}
+
+    # Prefer items with explicit calorie data AND query text present in product name
+    q_lower = clean_query.lower()
+
+    def _rank_key(p: Dict[str, Any]) -> tuple[int, int]:
+        has_kcal = 0 if (p.get("nutriments") or {}).get("energy-kcal_100g") is not None else 1
+        p_name = str(p.get("product_name") or p.get("product_name_en") or "").lower()
+        name_match = 0 if q_lower and q_lower in p_name else 1
+        return (has_kcal, name_match)
+
+    ranked_products = sorted(products, key=_rank_key)
+
+    candidates: List[Dict[str, Any]] = []
+    for p in ranked_products[:OFF_PAGE_SIZE]:
+        nutriments = p.get("nutriments") or {}
+        raw_name = p.get("product_name") or p.get("product_name_en") or product_name
+        brand = _format_off_brands(p.get("brands"))
+        display_name = f"{brand} - {raw_name}".strip(" -") if brand else raw_name
+
+        serving_weight = None
+        if "serving_quantity" in p and p["serving_quantity"] is not None:
+            try:
+                serving_weight = float(p["serving_quantity"])
+            except (ValueError, TypeError):
+                serving_weight = None
+
+        candidates.append({
+            "name": display_name,
+            "unit": "100g",
+            "serving_weight_g": serving_weight,
+            "calories": round(float(nutriments.get("energy-kcal_100g") or 0.0), 1),
+            "protein": round(float(nutriments.get("proteins_100g") or 0.0), 1),
+            "fats": round(float(nutriments.get("fat_100g") or 0.0), 1),
+            "carbs": round(float(nutriments.get("carbohydrates_100g") or 0.0), 1),
+            "sugars": round(float(nutriments.get("sugars_100g") or 0.0), 1),
+            "salt": round(float(nutriments.get("salt_100g") or 0.0), 2),
+            "source": "Open Food Facts API",
+        })
+
+    return {
+        "found": True,
+        "count": len(candidates),
+        "candidates": candidates,
+    }
 
 
 # ============================================================================

@@ -46,7 +46,6 @@ def should_route_to_rag(message: str) -> bool:
         "calculate burned",
         "burn ",
         "burned",
-        "workout",
         "my log",
         "today's log",
         "daily log",
@@ -60,7 +59,6 @@ def should_route_to_rag(message: str) -> bool:
         "dodaj",
         "usuń",
         "wyczyść",
-        "trening",
     )
     if any(verb in lower for verb in action_verbs):
         return False
@@ -90,6 +88,7 @@ def should_route_to_rag(message: str) -> bool:
         "prescription",
         "medication",
         "ile białka",
+        "białk",
         "zalec",
         "kreatyn",
         "nawodnien",

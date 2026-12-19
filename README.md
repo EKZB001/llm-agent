@@ -322,7 +322,7 @@ Full metrics, **3-run per-case averages**, **ambiguous worst run**, Before/After
 
 ### Quick Reproducible Commands
 ```bash
-# 1. Run full offline unit & safety test suite (Meetings 1-5 + Web UI: 66 tests)
+# 1. Run full offline unit & safety test suite (Meetings 1-5 + Web UI: 68 tests)
 python -m pytest
 
 # 2. Run Stage 5 unified E2E demo (live against API) or offline backup replay
