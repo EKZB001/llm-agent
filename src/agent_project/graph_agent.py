@@ -12,6 +12,7 @@ import operator
 import os
 from pathlib import Path
 import sys
+import threading
 import time
 from typing import Any, Callable, Dict, List, Literal, Optional, TypedDict
 from typing_extensions import Annotated
@@ -89,6 +90,21 @@ DecisionCallback = Callable[[GraphAgentState], Dict[str, Any]]
 AnswerCallback = Callable[[GraphAgentState, bool], Dict[str, Any]]
 
 
+_CLIENT_LOCK = threading.Lock()
+_CACHED_CLIENTS: Dict[tuple[str, str], OpenAI] = {}
+
+
+def _get_openai_client() -> OpenAI:
+    """Return a cached OpenAI client for the active API key and base URL."""
+    key = (API_KEY, BASE_URL or "")
+    with _CLIENT_LOCK:
+        client = _CACHED_CLIENTS.get(key)
+        if client is None:
+            client = OpenAI(api_key=API_KEY, base_url=BASE_URL, timeout=45.0)
+            _CACHED_CLIENTS[key] = client
+        return client
+
+
 def _call_openai_json_or_text(
     messages: List[Dict[str, str]],
     expect_json: bool = False,
@@ -97,7 +113,7 @@ def _call_openai_json_or_text(
     fallback_models: Optional[List[str]] = None,
 ) -> tuple[str, int, int, str]:
     """Call the configured LLM endpoint with retry and automatic model fallback."""
-    client = OpenAI(api_key=API_KEY, base_url=BASE_URL, timeout=45.0)
+    client = _get_openai_client()
     kwargs: Dict[str, Any] = {
         "messages": messages,
         "temperature": 0.1,
@@ -160,9 +176,10 @@ Your job is to select the NEXT GRAPH TRANSITION based STRICTLY on the retrieved 
 Available actions (`action`):
 1. `"answer"` — Choose ONLY when the `Retrieved Knowledge Base Fragments` or `Domain Tool Observations` explicitly contain direct, complete evidence for EVERY part of the user's question. Never assume an unretrieved topic is "probably in the docs" — if it is missing from the fragments below, choose `search_again`!
 2. `"search_again"` — Choose when current fragments are incomplete or poorly matched, and a better, more specific English search query may retrieve missing facts from the knowledge base (search budget: {search_count}/{max_searches}). Provide `refined_query`.
-3. `"use_tool"` — Choose when the question requires checking the user's actual daily log, food database, or MET calorie calculation (tool budget: {tool_count}/{max_tools}). Allowed tools:
+3. `"use_tool"` — Choose when the question requires checking the user's actual daily log, food database, Open Food Facts, or MET calorie calculation (tool budget: {tool_count}/{max_tools}). Allowed tools:
    - `read_daily_log(date_str)` (DD-MM-YYYY format)
    - `lookup_local_food(query)`
+   - `query_open_food_facts(product_name)`
    - `estimate_burned_calories(activity, duration_minutes, intensity="moderate", user_weight_kg=75.0)`
    - `get_daily_workouts(date_str)`
 4. `"ask_user"` — Choose when the user's intent or parameters are ambiguous (e.g., weight, goal, or substance unspecified) and cannot be answered without clarification. Provide `clarification_question`.
@@ -297,8 +314,9 @@ def build_rag_graph(
 
         valid_actions = {"answer", "search_again", "use_tool", "ask_user", "abstain"}
         if action not in valid_actions:
+            raw_action = action
             action = "abstain"
-            missing_evidence = missing_evidence or f"Unknown routing action: {action}"
+            missing_evidence = missing_evidence or f"Unknown routing action: {raw_action}"
 
         # Deterministic Python policy guardrails over model routing
         if action == "search_again" and search_count >= max_searches:
@@ -332,7 +350,7 @@ def build_rag_graph(
             "refined_query": refined_query,
             "tool_request": {"name": tool_name, "args": tool_args} if tool_name else None,
             "tokens": {"prompt": p_tok, "completion": c_tok},
-            "estimated_cost_usd": calculate_cost(p_tok, c_tok),
+            "estimated_cost_usd": calculate_cost(p_tok, c_tok, model_name=used_model),
         }
 
         return {
@@ -398,13 +416,19 @@ def build_rag_graph(
         elif tool_name == "estimate_burned_calories":
             try:
                 out = estimate_burned_calories(**tool_args)
-                res = {"status": "success", "result": out}
+                if isinstance(out, dict) and out.get("status") == "error":
+                    res = out
+                else:
+                    res = {"status": "success", "result": out}
             except Exception as exc:
                 res = {"status": "error", "message": str(exc)}
         elif tool_name == "get_daily_workouts":
             try:
                 out = get_daily_workouts(**tool_args)
-                res = {"status": "success", "result": out}
+                if isinstance(out, dict) and out.get("status") == "error":
+                    res = out
+                else:
+                    res = {"status": "success", "result": out}
             except Exception as exc:
                 res = {"status": "error", "message": str(exc)}
         else:
@@ -444,7 +468,7 @@ def build_rag_graph(
             "timestamp": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
             "model": used_model,
             "tokens": {"prompt": p_tok, "completion": c_tok},
-            "estimated_cost_usd": calculate_cost(p_tok, c_tok),
+            "estimated_cost_usd": calculate_cost(p_tok, c_tok, model_name=used_model),
         }
         return {
             "draft_answer": draft,
@@ -482,10 +506,17 @@ def build_rag_graph(
 
     def repair_or_abstain_node(state: GraphAgentState) -> Dict[str, Any]:
         """Handle unverified or missing citations deterministically."""
-        if not state.get("repair_attempted") and state.get("retrieved_chunks"):
+        extra_p_tok = 0
+        extra_c_tok = 0
+        used_model = str(state.get("model_used") or state.get("model_name") or MODEL_NAME)
+        rejected_sources = list(state.get("rejected_citations", []))
+
+        has_evidence = bool(state.get("retrieved_chunks") or state.get("tool_observations"))
+        if not state.get("repair_attempted") and has_evidence:
             repaired_out = answerer(state, True)
-            p_tok = int(repaired_out.get("prompt_tokens", 0))
-            c_tok = int(repaired_out.get("completion_tokens", 0))
+            extra_p_tok = int(repaired_out.get("prompt_tokens", 0))
+            extra_c_tok = int(repaired_out.get("completion_tokens", 0))
+            used_model = str(repaired_out.get("model_used") or used_model)
             repaired_text = str(repaired_out.get("answer", "")).strip()
 
             recheck = verify_answer_citations(
@@ -493,14 +524,16 @@ def build_rag_graph(
                 retrieved_chunks=state.get("retrieved_chunks", []),
                 tool_observations=state.get("tool_observations", []),
             )
+            rejected_sources = list(recheck["rejected_citations"])
             trace_rec = {
                 "node": "repair_or_abstain",
                 "timestamp": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+                "model": used_model,
                 "repair_succeeded": bool(recheck["is_valid"]),
                 "verified_citations": recheck["verified_citations"],
-                "rejected_citations": recheck["rejected_citations"],
-                "tokens": {"prompt": p_tok, "completion": c_tok},
-                "estimated_cost_usd": calculate_cost(p_tok, c_tok),
+                "rejected_citations": rejected_sources,
+                "tokens": {"prompt": extra_p_tok, "completion": extra_c_tok},
+                "estimated_cost_usd": calculate_cost(extra_p_tok, extra_c_tok, model_name=used_model),
             }
             if recheck["is_valid"]:
                 return {
@@ -510,28 +543,37 @@ def build_rag_graph(
                     "rejected_citations": [],
                     "final_answer": recheck["sanitized_answer"],
                     "outcome_status": "ANSWERED_WITH_CITATIONS",
-                    "total_prompt_tokens": state.get("total_prompt_tokens", 0) + p_tok,
-                    "total_completion_tokens": state.get("total_completion_tokens", 0) + c_tok,
+                    "total_prompt_tokens": state.get("total_prompt_tokens", 0) + extra_p_tok,
+                    "total_completion_tokens": state.get("total_completion_tokens", 0) + extra_c_tok,
+                    "model_used": used_model,
                     "step_trace": [trace_rec],
                 }
 
         msg = (
             "Answer withheld: generated draft failed code-level citation verification "
-            f"(rejected sources: {state.get('rejected_citations', []) or 'missing citations'}). "
+            f"(rejected sources: {rejected_sources or 'missing citations'}). "
             "Cannot confirm grounding exclusively in retrieved documents."
         )
         trace_rec = {
             "node": "repair_or_abstain",
             "timestamp": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+            "model": used_model,
             "repair_succeeded": False,
+            "rejected_citations": rejected_sources,
+            "tokens": {"prompt": extra_p_tok, "completion": extra_c_tok},
+            "estimated_cost_usd": calculate_cost(extra_p_tok, extra_c_tok, model_name=used_model),
             "outcome": "ABSTAINED_CITATION_FAILURE",
         }
         return {
             "repair_attempted": True,
             "citation_valid": False,
             "verified_citations": [],
+            "rejected_citations": rejected_sources,
             "final_answer": msg,
             "outcome_status": "ABSTAINED",
+            "total_prompt_tokens": state.get("total_prompt_tokens", 0) + extra_p_tok,
+            "total_completion_tokens": state.get("total_completion_tokens", 0) + extra_c_tok,
+            "model_used": used_model,
             "step_trace": [trace_rec],
         }
 

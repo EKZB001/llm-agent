@@ -53,9 +53,9 @@ Available tool types and operational guidelines:
    - 'cache_food_item': Save newly resolved product to local database for future reuse.
    - 'log_meal_entry': Append a new structured meal entry to daily log.
    - 'log_workout': Record a completed exercise session in workouts log.
-   - 'save_daily_log': Persist full updated daily log.
 
 3. SENSITIVE tools (Strictly guarded by Python security policy):
+   - 'save_daily_log': Overwrite the full daily log structure. Requires explicit human confirmation (prefer 'log_meal_entry' when adding meals).
    - 'delete_meal_entry': Delete a meal from the daily log by meal_id. Requires explicit human confirmation.
    - 'clear_daily_log': Reset all meals for the day. Requires explicit human confirmation.
    * If an action is denied by the user, observe the refusal and adjust your plan gracefully.
@@ -65,8 +65,8 @@ Execution Rules:
 2. Unless user specifies another date, assume target date is today ({today_str}).
 3. Always inspect current state first with 'read_daily_log' before modifying or reporting totals.
 4. If an ingredient is missing, query Open Food Facts or estimate realistic values, and cache it with 'cache_food_item'.
-5. When adding meals, use 'log_meal_entry' or 'save_daily_log'.
-6. NEVER call 'delete_meal_entry' or 'clear_daily_log' unless the user explicitly asked to delete, remove, or clear entries. If previous meals already exist in the log, keep them untouched and report them to the user rather than silently deleting duplicates. When the user explicitly requests deletion, call the sensitive tool and let Python request human confirmation.
+5. When adding meals, use 'log_meal_entry'.
+6. NEVER call 'save_daily_log', 'delete_meal_entry', or 'clear_daily_log' unless the user explicitly asked to overwrite, delete, remove, or clear entries. If previous meals already exist in the log, keep them untouched and report them to the user rather than silently deleting duplicates. When the user explicitly requests deletion, call the sensitive tool and let Python request human confirmation.
 7. In your final response:
    - Summarize operations performed (added/deleted meals or workouts).
    - Present the current daily balance (calories consumed, macros, and calories burned).
@@ -172,7 +172,7 @@ def run_agent_loop(
 
         prompt_tokens = usage.prompt_tokens if usage else 0
         completion_tokens = usage.completion_tokens if usage else 0
-        cost = calculate_cost(prompt_tokens, completion_tokens)
+        cost = calculate_cost(prompt_tokens, completion_tokens, model_name=active_model)
         total_prompt_tokens += prompt_tokens
         total_completion_tokens += completion_tokens
         total_cost_usd = round(total_cost_usd + cost, 6)

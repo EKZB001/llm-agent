@@ -209,8 +209,8 @@ def _normalize_rows(matrix: np.ndarray) -> np.ndarray:
 
 
 def _token_stems(text: str) -> set[str]:
-    """Extract normalized word stems (5-char prefix for longer words) for lexical reranking."""
-    words = re.findall(r"[0-9a-zA-Z]+", text.lower())
+    """Extract Unicode-aware word stems (5-char prefix for longer words) for lexical reranking."""
+    words = re.findall(r"[^\W_]+", text.lower(), flags=re.UNICODE)
     stems: set[str] = set()
     for w in words:
         if len(w) >= 5:

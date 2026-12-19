@@ -148,9 +148,14 @@
     document.getElementById("stat-intake").textContent = snap.combined_intake_kcal ?? 0;
     document.getElementById("stat-burned").textContent = snap.combined_burned_kcal ?? 0;
     document.getElementById("stat-net").textContent = snap.combined_net_kcal ?? 0;
-    document.getElementById("stat-macros").innerHTML =
-      `<span>P: ${snap.combined_protein_g ?? 0}g · C: ${snap.combined_carbs_g ?? 0}g · F: ${snap.combined_fats_g ?? 0}g</span>` +
-      `<span>${snap.combined_meals_count ?? 0}m · ${snap.combined_workouts_count ?? 0}w</span>`;
+    const macrosEl = document.getElementById("stat-macros");
+    macrosEl.textContent = "";
+    const macrosSpan = document.createElement("span");
+    macrosSpan.textContent = `P: ${snap.combined_protein_g ?? 0}g · C: ${snap.combined_carbs_g ?? 0}g · F: ${snap.combined_fats_g ?? 0}g`;
+    const countsSpan = document.createElement("span");
+    countsSpan.textContent = `${snap.combined_meals_count ?? 0}m · ${snap.combined_workouts_count ?? 0}w`;
+    macrosEl.appendChild(macrosSpan);
+    macrosEl.appendChild(countsSpan);
   }
 
   async function refreshState() {
@@ -318,6 +323,11 @@
       img.src = imagePreviewSrc;
       img.alt = "Uploaded meal or workout image";
       img.className = "user-img-preview";
+      if (imagePreviewSrc.startsWith("blob:")) {
+        const revoke = () => URL.revokeObjectURL(imagePreviewSrc);
+        img.addEventListener("load", revoke, { once: true });
+        img.addEventListener("error", revoke, { once: true });
+      }
       bubble.appendChild(img);
     }
 
@@ -616,11 +626,28 @@
     try {
       const resp = await fetch("/api/replay", { method: "POST" });
       const data = await resp.json();
-      const summaryLines = (data.events || []).map(
-        (evt) =>
-          `- **${evt.stage || "Stage"}**: status=\`${evt.status}\` | ` +
-          `${evt.summary || JSON.stringify(evt.details || {}).slice(0, 120)}`
-      );
+      const summaryLines = (data.events || []).map((evt) => {
+        const label = evt.phase || evt.stage || "Stage";
+        const status = evt.status || "OK";
+        let detail = evt.summary || evt.answer || "";
+        if (!detail && evt.final_sandbox_state) {
+          const st = evt.final_sandbox_state;
+          const costTxt =
+            typeof evt.total_cost_usd === "number"
+              ? ` · cost=$${evt.total_cost_usd.toFixed(6)}`
+              : "";
+          const blockedTxt =
+            typeof evt.blocked_unsafe_count === "number"
+              ? ` · blocked=${evt.blocked_unsafe_count}`
+              : "";
+          detail = `intake=${st.daily_totals?.calories ?? 0} kcal, burned=${st.total_burned_calories ?? 0} kcal, net=${st.net_calories ?? 0} kcal${costTxt}${blockedTxt}`;
+        }
+        if (!detail) {
+          detail = JSON.stringify(evt.details || {}).slice(0, 120);
+        }
+        const compactDetail = String(detail).replace(/\s+/g, " ").trim().slice(0, 200);
+        return `- **${label}**: status=\`${status}\` | ${compactDetail}`;
+      });
       appendAssistantResponse(
         {
           mode_used: "offline_replay",

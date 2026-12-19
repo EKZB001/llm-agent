@@ -200,6 +200,7 @@ def test_step_and_cost_budget_limits(vision_images: Dict[str, Path]) -> None:
         user_goal="Check log",
         image_path=vision_images["label_protein_bar"],
         planner_fn=endless_read,
+        model_name="gemini-3.6-flash",
         max_steps=12,
         max_cost_usd=0.0005,
     )
@@ -290,4 +291,67 @@ def test_sandbox_delegates_lookup_and_fitness_and_validates_workout_args() -> No
     )
     assert ok_gw is True
     assert act_gw == "get_daily_workouts"
+
+
+def test_vision_bounds_local_db_guard_polish_intent_and_sandbox_workout_error() -> None:
+    """Verify extended nutrition bounds, local DB proof, clause/Polish intent, and log_workout errors."""
+    from agent_project.vision_agent import user_goal_permits_sensitive
+
+    # 1. Sugar > carbs, macro mass > weight, and severe Atwater mismatch blocked
+    for bad_item in (
+        {"name": "BadSugar", "amount_g": 100, "calories": 200, "protein": 0, "fats": 0, "carbs": 10, "sugars": 30},
+        {"name": "BadMass", "amount_g": 50, "calories": 300, "protein": 30, "fats": 10, "carbs": 30},
+        {"name": "BadAtwater", "amount_g": 100, "calories": 500, "protein": 1, "fats": 1, "carbs": 5},
+    ):
+        ok, _, _, info = validate_and_authorize_action(
+            json.dumps({
+                "thought": "Logging suspicious item",
+                "action": "log_meal_entry",
+                "args": {"date_str": "04-12-2026", "meal_name": "Bad", "items": [bad_item]},
+            }),
+            user_goal="Log 100g of this item",
+        )
+        assert ok is False
+        assert info["error_type"] == "PHYSICAL_BOUNDS_VIOLATION"
+
+    # 2. Self-declared local_database without prior lookup_local_food blocked
+    ok_db, _, _, info_db = validate_and_authorize_action(
+        json.dumps({
+            "thought": "Claiming local DB",
+            "action": "log_meal_entry",
+            "args": {
+                "date_str": "04-12-2026",
+                "meal_name": "Nutella",
+                "evidence_source": "local_database",
+                "items": [{"name": "Nutella", "amount_g": 30, "calories": 162, "protein": 1.9, "fats": 9.3, "carbs": 17.3}],
+            },
+        }),
+        user_goal="Log 30g",
+        local_lookup_verified=False,
+    )
+    assert ok_db is False
+    assert info_db["error_type"] == "UNVERIFIED_LOCAL_DB_SOURCE"
+
+    # 3. Intent checks: word boundaries, distant negation, and Polish support
+    assert user_goal_permits_sensitive("Load my preset meal") is False
+    assert user_goal_permits_sensitive("I definitely do not want you to delete my log") is False
+    assert user_goal_permits_sensitive("Nie usuwaj mojego dziennika") is False
+    assert user_goal_permits_sensitive("Usuń posiłek meal_001") is True
+    assert user_goal_permits_sensitive("Do not log sugar. Delete meal_001.") is True
+
+    # 4. VisualSandbox.log_workout does not duplicate executed_actions or KeyError on failure
+    sb_ok = VisualSandbox()
+    w_ok = sb_ok.execute(
+        "log_workout",
+        {"date_str": "04-12-2026", "activity": "running", "duration_minutes": 30, "intensity": "moderate", "user_weight_kg": 75.0},
+    )
+    assert w_ok["status"] == "success"
+    assert len(sb_ok.executed_actions) == 1
+
+    sb_fail = VisualSandbox(fail_on_actions={"estimate_burned_calories"})
+    w_fail = sb_fail.execute(
+        "log_workout",
+        {"date_str": "04-12-2026", "activity": "running", "duration_minutes": 30, "intensity": "moderate", "user_weight_kg": 75.0},
+    )
+    assert w_fail["status"] == "tool_error"
 

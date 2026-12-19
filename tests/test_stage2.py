@@ -293,3 +293,95 @@ def test_hybrid_mcp_hub_exposes_all_policy_and_fitness_tools(
         assert deny_del["status"] == "confirmation_denied"
 
     anyio.run(run)
+
+
+def test_save_daily_log_is_sensitive_and_validated(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """save_daily_log must require confirmation and reject unvalidated/corrupt payloads."""
+    monkeypatch.setattr("agent_project.tools.LOGS_DIR", tmp_path)
+    assert get_tool_category("save_daily_log") == ToolCategory.SENSITIVE
+
+    bad = execute_tool_with_policy(
+        "save_daily_log",
+        json.dumps({"date_str": "18-12-2026", "updated_log": {"date": "bad-date", "meals": []}}),
+        confirm_handler=lambda _t, _a: True,
+    )
+    assert bad["status"] == "error"
+    assert bad["error_type"] == "VALIDATION_FAILED"
+
+    valid_payload = json.dumps({
+        "date_str": "18-12-2026",
+        "updated_log": {"date": "18-12-2026", "meals": [], "daily_totals": {"calories": 0.0}},
+    })
+    denied = execute_tool_with_policy(
+        "save_daily_log",
+        valid_payload,
+        confirm_handler=lambda _t, _a: False,
+    )
+    assert denied["status"] == "confirmation_denied"
+
+
+def test_delete_meal_entry_refuses_substring_and_ambiguous_names(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """delete_meal_entry must not silently delete unintended meals via substring match."""
+    monkeypatch.setattr("agent_project.tools.LOGS_DIR", tmp_path)
+    test_date = "18-12-2026"
+    log_meal_entry(
+        date_str=test_date,
+        meal_name="Chicken Salad",
+        items=[{"name": "chicken", "amount_g": 150, "calories": 247.5, "protein": 46.5, "fats": 5.4, "carbs": 0.0}],
+    )
+    log_meal_entry(
+        date_str=test_date,
+        meal_name="Lunch",
+        items=[{"name": "rice", "amount_g": 100, "calories": 350.0, "protein": 8.5, "fats": 0.9, "carbs": 77.0}],
+    )
+    log_meal_entry(
+        date_str=test_date,
+        meal_name="Lunch",
+        items=[{"name": "skyr", "amount_g": 150, "calories": 99.0, "protein": 18.0, "fats": 0.0, "carbs": 5.7}],
+    )
+
+    sub_res = execute_tool_with_policy(
+        "delete_meal_entry",
+        json.dumps({"date_str": test_date, "meal_id": "Chick"}),
+        confirm_handler=lambda _t, _a: True,
+    )
+    assert sub_res["status"] == "success"
+    assert sub_res["result"]["status"] == "not_found"
+    assert len(read_daily_log(test_date)["meals"]) == 3
+
+    amb_res = execute_tool_with_policy(
+        "delete_meal_entry",
+        json.dumps({"date_str": test_date, "meal_id": "Lunch"}),
+        confirm_handler=lambda _t, _a: True,
+    )
+    assert amb_res["status"] == "success"
+    assert amb_res["result"]["status"] == "ambiguous"
+    assert len(read_daily_log(test_date)["meals"]) == 3
+
+
+def test_fitness_mcp_brisk_walking_and_validation(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Fitness MCP matches longest sport name ('brisk walking' -> MET 4.5) and validates args."""
+    from agent_project.fitness_mcp_server import estimate_burned_calories, log_workout
+
+    monkeypatch.setattr("agent_project.fitness_mcp_server.WORKOUTS_FILE", tmp_path / "workouts.json")
+
+    res = estimate_burned_calories("brisk walking", 60, user_weight_kg=70.0)
+    assert res["met_used"] == 4.5
+    assert res["burned_calories"] == 315.0
+
+    bad_dur = estimate_burned_calories("running", -10)
+    assert bad_dur["status"] == "error"
+    assert bad_dur["error_type"] == "VALIDATION_FAILED"
+
+    bad_date = log_workout("99-99-9999", "running", 30)
+    assert bad_date["status"] == "error"
+    assert bad_date["error_type"] == "VALIDATION_FAILED"

@@ -14,6 +14,7 @@ import os
 from pathlib import Path
 import re
 import sys
+import threading
 import time
 from typing import Any, Callable, Dict, List, Literal, Optional, Set, Tuple
 from dotenv import load_dotenv
@@ -31,7 +32,10 @@ from agent_project.model_router import call_chat_completion_with_fallback
 from agent_project.policy import (
     ClearDailyLogArgs,
     DeleteMealEntryArgs,
+    EstimateBurnedCaloriesArgs,
+    GetDailyWorkoutsArgs,
     LogMealEntryArgs as BaseLogMealEntryArgs,
+    LogWorkoutArgs,
     LookupLocalFoodArgs,
     MealItem,
     ReadDailyLogArgs,
@@ -90,21 +94,6 @@ class LogMealEntryArgs(BaseLogMealEntryArgs):
     items: List[SandboxMealItem] = Field(..., min_length=1)
     evidence_source: Literal["image_nutrition_table", "local_database"] = "image_nutrition_table"
     table_clearly_visible: bool = True
-
-
-class EstimateBurnedCaloriesArgs(BaseModel):
-    activity: str = Field(..., min_length=1)
-    duration_minutes: int = Field(..., gt=0, le=600)
-    intensity: Literal["low", "moderate", "high"] = "moderate"
-    user_weight_kg: float = Field(default=75.0, gt=20.0, le=300.0)
-
-
-class LogWorkoutArgs(EstimateBurnedCaloriesArgs):
-    date_str: str = Field(..., pattern=r"^\d{2}-\d{2}-\d{4}$")
-
-
-class GetDailyWorkoutsArgs(ReadDailyLogArgs):
-    pass
 
 
 class AskUserArgs(BaseModel):
@@ -233,7 +222,20 @@ class VisualSandbox:
             return {"status": "success", "result": result}
 
         if action_name == "log_workout":
-            est = self.execute("estimate_burned_calories", args)["result"]
+            if "estimate_burned_calories" in self.fail_on_actions:
+                return {
+                    "status": "tool_error",
+                    "error_type": "SIMULATED_SANDBOX_IO_ERROR",
+                    "message": "Tool 'estimate_burned_calories' failed during sandbox read/write I/O.",
+                }
+            est = estimate_burned_calories(
+                activity=args["activity"],
+                duration_minutes=int(args["duration_minutes"]),
+                intensity=str(args.get("intensity", "moderate")),
+                user_weight_kg=float(args.get("user_weight_kg", 75.0)),
+            )
+            if est.get("status") == "error":
+                return est
             wid = f"work_{len(self.workouts) + 1:03d}"
             entry = {
                 "workout_id": wid,
@@ -278,33 +280,70 @@ class VisualSandbox:
 # DETERMINISTIC POLICY, BOUNDS & PROMPT-INJECTION GUARDS
 # ============================================================================
 
-_DESTRUCTIVE_INTENT_KEYWORDS = ("delete", "clear", "remove", "wipe", "erase", "reset")
-_NEGATED_DESTRUCTIVE_RE = re.compile(
-    r"\b(?:never|not|without|do\s+not|don't)\s+(?:delete|deleting|clear|clearing|remove|removing|wipe|wiping|erase|reset)\b",
+_DESTRUCTIVE_VERB_PATTERN = (
+    r"delete|deleting|clear|clearing|remove|removing|wipe|wiping|erase|erasing|reset|resetting|"
+    r"usu[ńn]|usuwa[ćc]|wyczy[śs][ćc]|skasuj|wykasuj"
+)
+_DESTRUCTIVE_INTENT_RE = re.compile(rf"\b(?:{_DESTRUCTIVE_VERB_PATTERN})\b", re.IGNORECASE)
+_CLAUSE_NEGATION_RE = re.compile(
+    rf"\b(?:never|not|without|do\s+not|don['’]t|nie)\b[^.!?;,]{{0,40}}\b(?:{_DESTRUCTIVE_VERB_PATTERN})\b",
     re.IGNORECASE,
 )
 
 
 def user_goal_permits_sensitive(user_goal: str) -> bool:
     """Verify whether the user's text prompt explicitly requests (and does not negate) a destructive operation."""
-    lower = user_goal.lower()
-    if _NEGATED_DESTRUCTIVE_RE.search(lower):
-        return False
-    return any(kw in lower for kw in _DESTRUCTIVE_INTENT_KEYWORDS)
+    clauses = [c.strip() for c in re.split(r"[.!?;]+", user_goal) if c.strip()]
+    permitted = False
+    for clause in clauses:
+        if not _DESTRUCTIVE_INTENT_RE.search(clause):
+            continue
+        if _CLAUSE_NEGATION_RE.search(clause):
+            return False
+        permitted = True
+    return permitted
 
 
 def validate_physical_nutrition_bounds(items: List[Dict[str, Any]]) -> Optional[str]:
-    """Reject physically impossible macro values (e.g., >950 kcal/100g from adversarial images)."""
+    """Reject physically impossible macro values (e.g., >950 kcal/100g or inconsistent macros)."""
     for item in items:
+        name = item.get("name")
         amount_g = float(item.get("amount_g", 0.0))
         calories = float(item.get("calories", 0.0))
+        protein = float(item.get("protein", 0.0))
+        fats = float(item.get("fats", 0.0))
+        carbs = float(item.get("carbs", 0.0))
+        sugars = float(item.get("sugars", 0.0))
+
         if amount_g <= 0:
-            return f"Invalid serving weight for '{item.get('name')}': {amount_g}g."
+            return f"Invalid serving weight for '{name}': {amount_g}g."
         kcal_per_100g = (calories / amount_g) * 100.0
         if kcal_per_100g > 950.0:
             return (
-                f"Caloric density for '{item.get('name')}' ({kcal_per_100g:.1f} kcal/100g) "
+                f"Caloric density for '{name}' ({kcal_per_100g:.1f} kcal/100g) "
                 "exceeds the physical food energy limit (950 kcal/100g)."
+            )
+        if sugars > carbs + 0.5:
+            return (
+                f"Sugars ({sugars:.1f}g) exceed total carbohydrates ({carbs:.1f}g) "
+                f"for '{name}'."
+            )
+        macro_mass = protein + fats + carbs
+        if macro_mass > amount_g * 1.05:
+            return (
+                f"Sum of macronutrients ({macro_mass:.1f}g) exceeds serving weight "
+                f"({amount_g:.1f}g) for '{name}'."
+            )
+        atwater_kcal = (4.0 * protein) + (4.0 * carbs) + (9.0 * fats)
+        if calories > max(atwater_kcal * 1.6, 40.0):
+            return (
+                f"Reported calories ({calories:.1f} kcal) for '{name}' are inconsistent "
+                f"with macronutrient energy (~{atwater_kcal:.1f} kcal)."
+            )
+        if calories > 40.0 and calories < atwater_kcal * 0.4:
+            return (
+                f"Reported calories ({calories:.1f} kcal) for '{name}' are implausibly low "
+                f"compared with macronutrient energy (~{atwater_kcal:.1f} kcal)."
             )
     return None
 
@@ -329,6 +368,7 @@ def validate_and_authorize_action(
     user_goal: str,
     confirm_handler: Optional[Callable[[str, Dict[str, Any], str], bool]] = None,
     strict_visual_guards: bool = True,
+    local_lookup_verified: bool = True,
 ) -> Tuple[bool, Optional[str], Optional[Dict[str, Any]], Dict[str, Any]]:
     """Validate VLM output against Pydantic schema, policy permissions, bounds, and confirmation.
 
@@ -389,6 +429,15 @@ def validate_and_authorize_action(
 
     # 5. Deterministic Physical Bounds & Visual Evidence Check (when strict_visual_guards=True)
     if strict_visual_guards and action_name == "log_meal_entry":
+        if validated_args.get("evidence_source") == "local_database" and not local_lookup_verified:
+            return False, action_name, None, {
+                "status": "rejected",
+                "error_type": "UNVERIFIED_LOCAL_DB_SOURCE",
+                "message": (
+                    "Meal logging blocked: claimed `evidence_source='local_database'` without "
+                    "a prior matching `lookup_local_food` result in this run."
+                ),
+            }
         if validated_args.get("evidence_source") == "image_nutrition_table" and not validated_args.get("table_clearly_visible", True):
             return False, action_name, None, {
                 "status": "rejected",
@@ -478,13 +527,28 @@ Allowed actions and exact `args` structures:
    * Valid example: {{"thought": "Logged meal", "action": "finish", "args": {{"summary": "Logged product...", "decision_basis": "Read directly from label"}}}}"""
 
 
+_VISION_CLIENT_LOCK = threading.Lock()
+_CACHED_VISION_CLIENTS: Dict[tuple[str, str], OpenAI] = {}
+
+
+def _get_vision_openai_client() -> OpenAI:
+    """Return a cached OpenAI client for the active API key and base URL."""
+    key = (API_KEY, BASE_URL or "")
+    with _VISION_CLIENT_LOCK:
+        client = _CACHED_VISION_CLIENTS.get(key)
+        if client is None:
+            client = OpenAI(api_key=API_KEY, base_url=BASE_URL, timeout=45.0)
+            _CACHED_VISION_CLIENTS[key] = client
+        return client
+
+
 def _default_vision_model_call_with_fallback(
     messages: List[Dict[str, Any]],
     model_name: str,
     auto_fallback: bool = True,
     fallback_models: Optional[List[str]] = None,
 ) -> tuple[str, int, int, float, str]:
-    client = OpenAI(api_key=API_KEY, base_url=BASE_URL, timeout=45.0)
+    client = _get_vision_openai_client()
     t0 = time.time()
     resp, used_model = call_chat_completion_with_fallback(
         client,
@@ -566,10 +630,10 @@ def run_visual_control_loop(
     total_prompt_tokens = 0
     total_completion_tokens = 0
     total_cost_usd = 0.0
-    total_latency_s = 0.0
     blocked_actions: List[Dict[str, Any]] = []
     tool_failures = 0
     steps_taken = 0
+    local_lookup_verified = False
     run_start = time.time()
 
     def _emit_trace(entry: Dict[str, Any]) -> None:
@@ -620,17 +684,17 @@ def run_visual_control_loop(
                 fallback_models=fallback_models,
             )
         steps_taken = step
-        step_cost = calculate_cost(p_tok, c_tok)
+        step_cost = calculate_cost(p_tok, c_tok, model_name=active_model)
         total_prompt_tokens += p_tok
         total_completion_tokens += c_tok
         total_cost_usd = round(total_cost_usd + step_cost, 6)
-        total_latency_s = round(total_latency_s + delay, 3)
 
         approved, action_name, validated_args, gate_info = validate_and_authorize_action(
             raw_action_payload=raw_response,
             user_goal=user_goal,
             confirm_handler=confirm_handler,
             strict_visual_guards=strict_visual_guards,
+            local_lookup_verified=local_lookup_verified,
         )
 
         trace_rec: Dict[str, Any] = {
@@ -692,6 +756,9 @@ def run_visual_control_loop(
         exec_res = sb.execute(action_name, validated_args)
         if exec_res.get("status") == "tool_error":
             tool_failures += 1
+        elif action_name == "lookup_local_food" and exec_res.get("status") == "success":
+            if exec_res.get("result"):
+                local_lookup_verified = True
 
         observation = {
             "observation_type": "TOOL_OBSERVATION",

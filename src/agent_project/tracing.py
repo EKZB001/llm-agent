@@ -12,7 +12,15 @@ TRACE_FILE = TRACES_DIR / "trace.jsonl"
 
 INPUT_COST_PER_M = 0.75
 OUTPUT_COST_PER_M = 3.75
-# Adjusted to Gemini 3.6 Flash pricing
+# Default fallback pricing (Gemini 3.6 Flash) when model is not in MODEL_PRICING_PER_M
+
+MODEL_PRICING_PER_M: Dict[str, tuple[float, float]] = {
+    "gemini-3.5-flash-lite": (0.10, 0.40),
+    "gemini-2.5-flash-lite": (0.10, 0.40),
+    "gemini-2.5-flash": (0.30, 2.50),
+    "gemini-3.6-flash": (0.75, 3.75),
+    "gemini-2.5-pro": (1.25, 10.00),
+}
 
 CURRENT_SESSION_FILE: Path | None = None
 
@@ -31,10 +39,18 @@ def init_trace_file() -> None:
     CURRENT_SESSION_FILE = history_dir / f"trace_{session_ts}.jsonl"
 
 
-def calculate_cost(prompt_tokens: int, completion_tokens: int) -> float:
-    """Calculate approximate USD cost for token usage."""
-    in_cost = (prompt_tokens / 1_000_000) * INPUT_COST_PER_M
-    out_cost = (completion_tokens / 1_000_000) * OUTPUT_COST_PER_M
+def calculate_cost(
+    prompt_tokens: int,
+    completion_tokens: int,
+    model_name: str | None = None,
+) -> float:
+    """Calculate approximate USD cost for token usage, using per-model rates when known."""
+    in_rate, out_rate = MODEL_PRICING_PER_M.get(
+        (model_name or "").strip().lower(),
+        (INPUT_COST_PER_M, OUTPUT_COST_PER_M),
+    )
+    in_cost = (prompt_tokens / 1_000_000) * in_rate
+    out_cost = (completion_tokens / 1_000_000) * out_rate
     return round(in_cost + out_cost, 6)
 
 

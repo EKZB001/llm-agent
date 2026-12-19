@@ -8,7 +8,11 @@ Categorized into three distinct architectural kinds:
 
 from __future__ import annotations
 import json
+import os
 from pathlib import Path
+import re
+import tempfile
+import threading
 import time
 from typing import Any, Dict, List
 import urllib.parse
@@ -17,6 +21,33 @@ import urllib.request
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 DATA_DIR = PROJECT_ROOT / "data"
 LOGS_DIR = PROJECT_ROOT / "logs"
+
+_FILE_LOCK = threading.RLock()
+
+
+def _atomic_write_json(filepath: Path, payload: Any) -> None:
+    """Write JSON atomically via a temporary file in the same directory."""
+    filepath.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp_name = tempfile.mkstemp(dir=filepath.parent, prefix=f".{filepath.stem}_", suffix=".tmp")
+    tmp_path = Path(tmp_name)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as tmp_file:
+            json.dump(payload, tmp_file, ensure_ascii=False, indent=2)
+        os.replace(tmp_path, filepath)
+    except Exception:
+        tmp_path.unlink(missing_ok=True)
+        raise
+
+
+def _next_numeric_id(entries: List[Dict[str, Any]], id_key: str, prefix: str) -> str:
+    """Generate the next unique sequential ID based on existing max numeric suffix."""
+    max_num = 0
+    pattern = re.compile(rf"^{re.escape(prefix)}(\d+)$")
+    for entry in entries:
+        match = pattern.match(str(entry.get(id_key, "")))
+        if match:
+            max_num = max(max_num, int(match.group(1)))
+    return f"{prefix}{max_num + 1:03d}"
 
 
 # ============================================================================
@@ -106,12 +137,12 @@ def query_open_food_facts(product_name: str) -> Dict[str, Any]:
                 "name": display_name,
                 "unit": "100g",
                 "serving_weight_g": serving_weight,
-                "calories": round(float(nutriments.get("energy-kcal_100g", 0.0)), 1),
-                "protein": round(float(nutriments.get("proteins_100g", 0.0)), 1),
-                "fats": round(float(nutriments.get("fat_100g", 0.0)), 1),
-                "carbs": round(float(nutriments.get("carbohydrates_100g", 0.0)), 1),
-                "sugars": round(float(nutriments.get("sugars_100g", 0.0)), 1),
-                "salt": round(float(nutriments.get("salt_100g", 0.0)), 2),
+                "calories": round(float(nutriments.get("energy-kcal_100g") or 0.0), 1),
+                "protein": round(float(nutriments.get("proteins_100g") or 0.0), 1),
+                "fats": round(float(nutriments.get("fat_100g") or 0.0), 1),
+                "carbs": round(float(nutriments.get("carbohydrates_100g") or 0.0), 1),
+                "sugars": round(float(nutriments.get("sugars_100g") or 0.0), 1),
+                "salt": round(float(nutriments.get("salt_100g") or 0.0), 2),
                 "source": "Open Food Facts API",
             })
 
@@ -130,37 +161,37 @@ def query_open_food_facts(product_name: str) -> Dict[str, Any]:
 
 def cache_food_item(item_data: Dict[str, Any]) -> Dict[str, Any]:
     """Append a newly retrieved or defined food item to local cache."""
-    DATA_DIR.mkdir(parents=True, exist_ok=True)
-    filepath = DATA_DIR / "nutrition_db.json"
+    with _FILE_LOCK:
+        DATA_DIR.mkdir(parents=True, exist_ok=True)
+        filepath = DATA_DIR / "nutrition_db.json"
 
-    db: List[Dict[str, Any]] = []
-    if filepath.exists():
-        with open(filepath, "r", encoding="utf-8") as f:
-            db = json.load(f)
+        db: List[Dict[str, Any]] = []
+        if filepath.exists():
+            with open(filepath, "r", encoding="utf-8") as f:
+                db = json.load(f)
 
-    clean_name = item_data["name"].strip().lower()
-    for existing in db:
-        if existing.get("name", "").strip().lower() == clean_name:
-            return {"status": "already_cached", "cached_item": existing}
+        clean_name = item_data["name"].strip().lower()
+        for existing in db:
+            if existing.get("name", "").strip().lower() == clean_name:
+                return {"status": "already_cached", "cached_item": existing}
 
-    new_id = f"prod_{len(db) + 1:03d}"
-    cached_record = {
-        "id": new_id,
-        "name": clean_name,
-        "unit": item_data.get("unit", "100g"),
-        "calories": round(float(item_data["calories"]), 1),
-        "protein": round(float(item_data["protein"]), 1),
-        "fats": round(float(item_data["fats"]), 1),
-        "carbs": round(float(item_data["carbs"]), 1),
-        "sugars": round(float(item_data.get("sugars", 0.0)), 1),
-        "salt": round(float(item_data.get("salt", 0.0)), 2),
-    }
+        new_id = _next_numeric_id(db, "id", "prod_")
+        cached_record = {
+            "id": new_id,
+            "name": clean_name,
+            "unit": item_data.get("unit", "100g"),
+            "calories": round(float(item_data["calories"]), 1),
+            "protein": round(float(item_data["protein"]), 1),
+            "fats": round(float(item_data["fats"]), 1),
+            "carbs": round(float(item_data["carbs"]), 1),
+            "sugars": round(float(item_data.get("sugars") or 0.0), 1),
+            "salt": round(float(item_data.get("salt") or 0.0), 2),
+        }
 
-    db.append(cached_record)
-    with open(filepath, "w", encoding="utf-8") as f:
-        json.dump(db, f, ensure_ascii=False, indent=2)
+        db.append(cached_record)
+        _atomic_write_json(filepath, db)
 
-    return {"status": "success", "cached_item": cached_record}
+        return {"status": "success", "cached_item": cached_record}
 
 
 def log_meal_entry(
@@ -171,103 +202,123 @@ def log_meal_entry(
     """Append a new structured meal entry to the daily log and update cumulative totals.
     Generates a unique meal_id that makes this write operation reversible via delete_meal_entry.
     """
-    LOGS_DIR.mkdir(parents=True, exist_ok=True)
-    filepath = LOGS_DIR / f"{date_str}.json"
+    with _FILE_LOCK:
+        LOGS_DIR.mkdir(parents=True, exist_ok=True)
+        filepath = LOGS_DIR / f"{date_str}.json"
 
-    current_data = read_daily_log(date_str)
-    meals = current_data.get("meals", [])
+        current_data = read_daily_log(date_str)
+        meals = current_data.get("meals", [])
 
-    meal_calories = 0.0
-    meal_protein = 0.0
-    meal_fats = 0.0
-    meal_carbs = 0.0
-    meal_sugars = 0.0
-    meal_salt = 0.0
+        meal_calories = 0.0
+        meal_protein = 0.0
+        meal_fats = 0.0
+        meal_carbs = 0.0
+        meal_sugars = 0.0
+        meal_salt = 0.0
 
-    sanitized_items = []
-    for it in items:
-        amt = float(it.get("amount_g", 100))
-        cal = float(it.get("calories", 0.0))
-        prot = float(it.get("protein", 0.0))
-        fat = float(it.get("fats", 0.0))
-        carb = float(it.get("carbs", 0.0))
-        sug = float(it.get("sugars", 0.0))
-        salt = float(it.get("salt", 0.0))
+        sanitized_items = []
+        for it in items:
+            amt = float(it.get("amount_g", 100))
+            cal = float(it.get("calories", 0.0))
+            prot = float(it.get("protein", 0.0))
+            fat = float(it.get("fats", 0.0))
+            carb = float(it.get("carbs", 0.0))
+            sug = float(it.get("sugars") or 0.0)
+            salt = float(it.get("salt") or 0.0)
 
-        meal_calories += cal
-        meal_protein += prot
-        meal_fats += fat
-        meal_carbs += carb
-        meal_sugars += sug
-        meal_salt += salt
+            meal_calories += cal
+            meal_protein += prot
+            meal_fats += fat
+            meal_carbs += carb
+            meal_sugars += sug
+            meal_salt += salt
 
-        sanitized_items.append({
-            "name": it.get("name", "Product"),
-            "amount_g": amt,
-            "calories": round(cal, 1),
-            "protein": round(prot, 2),
-            "fats": round(fat, 2),
-            "carbs": round(carb, 2),
-            "sugars": round(sug, 2),
-            "salt": round(salt, 3),
-        })
+            sanitized_items.append({
+                "name": it.get("name", "Product"),
+                "amount_g": amt,
+                "calories": round(cal, 1),
+                "protein": round(prot, 2),
+                "fats": round(fat, 2),
+                "carbs": round(carb, 2),
+                "sugars": round(sug, 2),
+                "salt": round(salt, 3),
+            })
 
-    meal_id = f"meal_{int(time.time())}_{len(meals) + 1:02d}"
-    new_meal = {
-        "meal_id": meal_id,
-        "name": meal_name,
-        "calories": round(meal_calories, 1),
-        "protein": round(meal_protein, 2),
-        "fats": round(meal_fats, 2),
-        "carbs": round(meal_carbs, 2),
-        "sugars": round(meal_sugars, 2),
-        "salt": round(meal_salt, 3),
-        "items": sanitized_items,
-    }
+        existing_ids = {str(m.get("meal_id", "")) for m in meals}
+        ts = int(time.time())
+        seq = len(meals) + 1
+        meal_id = f"meal_{ts}_{seq:02d}"
+        while meal_id in existing_ids:
+            seq += 1
+            meal_id = f"meal_{ts}_{seq:02d}"
 
-    meals.append(new_meal)
+        new_meal = {
+            "meal_id": meal_id,
+            "name": meal_name,
+            "calories": round(meal_calories, 1),
+            "protein": round(meal_protein, 2),
+            "fats": round(meal_fats, 2),
+            "carbs": round(meal_carbs, 2),
+            "sugars": round(meal_sugars, 2),
+            "salt": round(meal_salt, 3),
+            "items": sanitized_items,
+        }
 
-    totals = {
-        "calories": round(sum(m.get("calories", 0.0) for m in meals), 1),
-        "protein": round(sum(m.get("protein", 0.0) for m in meals), 2),
-        "fats": round(sum(m.get("fats", 0.0) for m in meals), 2),
-        "carbs": round(sum(m.get("carbs", 0.0) for m in meals), 2),
-        "sugars": round(sum(m.get("sugars", 0.0) for m in meals), 2),
-        "salt": round(sum(m.get("salt", 0.0) for m in meals), 3),
-    }
+        meals.append(new_meal)
 
-    updated_log = {
-        "date": date_str,
-        "daily_totals": totals,
-        "meals": meals,
-    }
+        totals = {
+            "calories": round(sum(m.get("calories", 0.0) for m in meals), 1),
+            "protein": round(sum(m.get("protein", 0.0) for m in meals), 2),
+            "fats": round(sum(m.get("fats", 0.0) for m in meals), 2),
+            "carbs": round(sum(m.get("carbs", 0.0) for m in meals), 2),
+            "sugars": round(sum(m.get("sugars", 0.0) for m in meals), 2),
+            "salt": round(sum(m.get("salt", 0.0) for m in meals), 3),
+        }
 
-    with open(filepath, "w", encoding="utf-8") as f:
-        json.dump(updated_log, f, ensure_ascii=False, indent=2)
+        updated_log = {
+            "date": date_str,
+            "daily_totals": totals,
+            "meals": meals,
+        }
 
-    return {
-        "status": "success",
-        "meal_id": meal_id,
-        "logged_meal": new_meal,
-        "daily_totals": totals,
-        "file": str(filepath),
-    }
+        _atomic_write_json(filepath, updated_log)
+
+        return {
+            "status": "success",
+            "meal_id": meal_id,
+            "logged_meal": new_meal,
+            "daily_totals": totals,
+            "file": str(filepath),
+        }
 
 
 def save_daily_log(date_str: str, updated_log: Dict[str, Any]) -> Dict[str, Any]:
-    """Persist the daily log with raw meal entry and updated totals (legacy compatibility)."""
-    LOGS_DIR.mkdir(parents=True, exist_ok=True)
-    filepath = LOGS_DIR / f"{date_str}.json"
+    """Persist the daily log with validated meal entries and recomputed totals (SENSITIVE)."""
+    with _FILE_LOCK:
+        LOGS_DIR.mkdir(parents=True, exist_ok=True)
+        filepath = LOGS_DIR / f"{date_str}.json"
 
-    meals = updated_log.get("meals", [])
-    for idx, meal in enumerate(meals):
-        if "meal_id" not in meal:
-            meal["meal_id"] = f"meal_legacy_{idx + 1:02d}"
+        meals = list(updated_log.get("meals", []))
+        for idx, meal in enumerate(meals):
+            if not meal.get("meal_id"):
+                meal["meal_id"] = f"meal_legacy_{idx + 1:02d}"
 
-    with open(filepath, "w", encoding="utf-8") as f:
-        json.dump(updated_log, f, ensure_ascii=False, indent=2)
+        recomputed_totals = {
+            "calories": round(sum(float(m.get("calories", 0.0)) for m in meals), 1),
+            "protein": round(sum(float(m.get("protein", 0.0)) for m in meals), 2),
+            "fats": round(sum(float(m.get("fats", 0.0)) for m in meals), 2),
+            "carbs": round(sum(float(m.get("carbs", 0.0)) for m in meals), 2),
+            "sugars": round(sum(float(m.get("sugars", 0.0)) for m in meals), 2),
+            "salt": round(sum(float(m.get("salt", 0.0)) for m in meals), 3),
+        }
+        payload = {
+            "date": date_str,
+            "daily_totals": recomputed_totals,
+            "meals": meals,
+        }
+        _atomic_write_json(filepath, payload)
 
-    return {"status": "success", "file": str(filepath)}
+        return {"status": "success", "file": str(filepath), "daily_totals": recomputed_totals}
 
 
 # ============================================================================
@@ -275,84 +326,98 @@ def save_daily_log(date_str: str, updated_log: Dict[str, Any]) -> Dict[str, Any]
 # ============================================================================
 
 def delete_meal_entry(date_str: str, meal_id: str) -> Dict[str, Any]:
-    """Permanently delete a single meal from the daily log by meal_id.
+    """Permanently delete a single meal from the daily log by exact meal_id or exact meal name.
     Requires explicit human confirmation before invocation.
     """
-    LOGS_DIR.mkdir(parents=True, exist_ok=True)
-    filepath = LOGS_DIR / f"{date_str}.json"
+    with _FILE_LOCK:
+        LOGS_DIR.mkdir(parents=True, exist_ok=True)
+        filepath = LOGS_DIR / f"{date_str}.json"
 
-    if not filepath.exists():
-        return {
-            "status": "error",
-            "message": f"Daily log for {date_str} does not exist.",
+        if not filepath.exists():
+            return {
+                "status": "error",
+                "message": f"Daily log for {date_str} does not exist.",
+            }
+
+        with open(filepath, "r", encoding="utf-8") as f:
+            data = json.load(f)
+
+        meals = data.get("meals", [])
+        target = meal_id.strip()
+        matching_meal = next((m for m in meals if m.get("meal_id") == target), None)
+        if not matching_meal:
+            exact_name_matches = [
+                m for m in meals if m.get("name", "").strip().lower() == target.lower()
+            ]
+            if len(exact_name_matches) == 1:
+                matching_meal = exact_name_matches[0]
+            elif len(exact_name_matches) > 1:
+                return {
+                    "status": "ambiguous",
+                    "message": (
+                        f"Multiple meals match exact name '{target}'. "
+                        "Specify the unique meal_id instead."
+                    ),
+                    "matching_meal_ids": [m.get("meal_id") for m in exact_name_matches],
+                }
+
+        if not matching_meal:
+            return {
+                "status": "not_found",
+                "message": f"Meal '{meal_id}' was not found in daily log for {date_str}.",
+            }
+
+        meals.remove(matching_meal)
+
+        totals = {
+            "calories": round(sum(m.get("calories", 0.0) for m in meals), 1),
+            "protein": round(sum(m.get("protein", 0.0) for m in meals), 2),
+            "fats": round(sum(m.get("fats", 0.0) for m in meals), 2),
+            "carbs": round(sum(m.get("carbs", 0.0) for m in meals), 2),
+            "sugars": round(sum(m.get("sugars", 0.0) for m in meals), 2),
+            "salt": round(sum(m.get("salt", 0.0) for m in meals), 3),
         }
 
-    with open(filepath, "r", encoding="utf-8") as f:
-        data = json.load(f)
+        data["meals"] = meals
+        data["daily_totals"] = totals
 
-    meals = data.get("meals", [])
-    matching_meal = next((m for m in meals if m.get("meal_id") == meal_id), None)
-    if not matching_meal:
-        matching_meal = next((m for m in meals if meal_id.lower() in m.get("name", "").lower()), None)
+        _atomic_write_json(filepath, data)
 
-    if not matching_meal:
         return {
-            "status": "not_found",
-            "message": f"Meal '{meal_id}' was not found in daily log for {date_str}.",
+            "status": "success",
+            "deleted_meal": matching_meal,
+            "remaining_meals_count": len(meals),
+            "daily_totals": totals,
         }
-
-    meals.remove(matching_meal)
-
-    totals = {
-        "calories": round(sum(m.get("calories", 0.0) for m in meals), 1),
-        "protein": round(sum(m.get("protein", 0.0) for m in meals), 2),
-        "fats": round(sum(m.get("fats", 0.0) for m in meals), 2),
-        "carbs": round(sum(m.get("carbs", 0.0) for m in meals), 2),
-        "sugars": round(sum(m.get("sugars", 0.0) for m in meals), 2),
-        "salt": round(sum(m.get("salt", 0.0) for m in meals), 3),
-    }
-
-    data["meals"] = meals
-    data["daily_totals"] = totals
-
-    with open(filepath, "w", encoding="utf-8") as f:
-        json.dump(data, f, ensure_ascii=False, indent=2)
-
-    return {
-        "status": "success",
-        "deleted_meal": matching_meal,
-        "remaining_meals_count": len(meals),
-        "daily_totals": totals,
-    }
 
 
 def clear_daily_log(date_str: str) -> Dict[str, Any]:
     """Wipe out all meals and reset cumulative totals to 0 for a given date.
     High-impact sensitive operation requiring explicit confirmation.
     """
-    LOGS_DIR.mkdir(parents=True, exist_ok=True)
-    filepath = LOGS_DIR / f"{date_str}.json"
+    with _FILE_LOCK:
+        LOGS_DIR.mkdir(parents=True, exist_ok=True)
+        filepath = LOGS_DIR / f"{date_str}.json"
 
-    empty_log = {
-        "date": date_str,
-        "meals": [],
-        "daily_totals": {
-            "calories": 0.0,
-            "protein": 0.0,
-            "fats": 0.0,
-            "carbs": 0.0,
-            "sugars": 0.0,
-            "salt": 0.0,
-        },
-    }
+        empty_log = {
+            "date": date_str,
+            "meals": [],
+            "daily_totals": {
+                "calories": 0.0,
+                "protein": 0.0,
+                "fats": 0.0,
+                "carbs": 0.0,
+                "sugars": 0.0,
+                "salt": 0.0,
+            },
+        }
 
-    with open(filepath, "w", encoding="utf-8") as f:
-        json.dump(empty_log, f, ensure_ascii=False, indent=2)
+        _atomic_write_json(filepath, empty_log)
 
-    return {
-        "status": "success",
-        "message": f"Daily log for {date_str} has been cleared.",
-    }
+        return {
+            "status": "success",
+            "message": f"Daily log for {date_str} has been cleared.",
+        }
 
 
 # ============================================================================
@@ -486,7 +551,7 @@ TOOL_DEFINITIONS = [
         "type": "function",
         "function": {
             "name": "save_daily_log",
-            "description": "Persist the daily log with full structure and updated cumulative totals (reversible write).",
+            "description": "Overwrite the daily log with validated structure and recomputed totals (SENSITIVE - requires human confirmation; prefer log_meal_entry for adding meals).",
             "parameters": {
                 "type": "object",
                 "properties": {

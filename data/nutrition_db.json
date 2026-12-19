@@ -24,10 +24,10 @@
   {
     "id": "prod_003",
     "name": "olive oil",
-    "unit": "10g",
-    "calories": 88.0,
+    "unit": "100g",
+    "calories": 880.0,
     "protein": 0.0,
-    "fats": 10.0,
+    "fats": 100.0,
     "carbs": 0.0,
     "sugars": 0.0,
     "salt": 0.0

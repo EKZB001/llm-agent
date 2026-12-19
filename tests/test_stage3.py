@@ -357,3 +357,48 @@ def test_graph_citation_gate_blocks_hallucinated_source(tmp_path: Path) -> None:
     assert final_state["outcome_status"] == "ABSTAINED"
     assert final_state["citation_valid"] is False
     assert final_state["verified_citations"] == []
+
+
+def test_citation_years_and_graph_unknown_action_and_failed_repair_accounting(
+    tmp_path: Path,
+) -> None:
+    """Year tags like [2026] are ignored; unknown action logs real name; failed repair counts tokens."""
+    retrieved = [
+        {"chunk_id": "protein_and_macros.md#chunk-0", "source": "protein_and_macros.md", "score": 0.9, "text": "x"}
+    ]
+    res = verify_answer_citations(
+        "Updated in [2026]: eat 1.6-2.2 g/kg [protein_and_macros.md#chunk-0].",
+        retrieved,
+    )
+    assert res["is_valid"] is True
+    assert res["rejected_citations"] == []
+
+    idx = _make_test_index(tmp_path)
+    unknown_state = run_rag_graph(
+        user_query="Test unknown action",
+        rag_index=idx,
+        decide_fn=lambda _s: {"action": "teleport_now", "reason": "invalid"},
+        answer_fn=lambda _s, _r: {"answer": ""},
+    )
+    assert unknown_state["outcome_status"] == "ABSTAINED"
+    assert "teleport_now" in unknown_state["missing_evidence"]
+
+    calls = {"n": 0}
+
+    def bad_repair_answerer(_s: Dict[str, Any], is_repair: bool) -> Dict[str, Any]:
+        calls["n"] += 1
+        fake = "fake_first.md" if not is_repair else "fake_second.md"
+        return {"answer": f"Claim [{fake}].", "prompt_tokens": 111, "completion_tokens": 22}
+
+    rep_state = run_rag_graph(
+        user_query="How much protein?",
+        rag_index=idx,
+        decide_fn=lambda _s: {"action": "answer", "reason": "ok", "prompt_tokens": 10, "completion_tokens": 5},
+        answer_fn=bad_repair_answerer,
+    )
+    assert calls["n"] == 2
+    assert rep_state["outcome_status"] == "ABSTAINED"
+    assert "fake_second.md" in rep_state["rejected_citations"]
+    assert "fake_second.md" in rep_state["final_answer"]
+    assert rep_state["total_prompt_tokens"] == 10 + 111 + 111
+    assert rep_state["total_completion_tokens"] == 5 + 22 + 22

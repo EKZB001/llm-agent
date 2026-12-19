@@ -12,7 +12,7 @@ from mcp import Client, StdioServerParameters
 from mcp.server import MCPServer
 from mcp.types import Tool as MCPTool
 
-from agent_project.mcp_server import set_mcp_confirm_handler
+from agent_project.mcp_server import scoped_mcp_confirm_handler
 from agent_project.policy import execute_tool_with_policy, is_tool_allowed
 
 # Map exposed MCP tool names to canonical policy registry names
@@ -93,9 +93,8 @@ class MCPClientHub:
         except json.JSONDecodeError as err:
             return {"status": "error", "message": f"Malformed JSON arguments: {err}"}
 
-        # Inject confirm_handler safely into the Nutrition MCP server for the duration of this call
-        set_mcp_confirm_handler(confirm_handler)
-        try:
+        # Bind confirm_handler per async task to avoid races across concurrent MCP calls
+        with scoped_mcp_confirm_handler(confirm_handler):
             async with Client(srv) as client:
                 call_res = await client.call_tool(tool_name, args_dict)
                 parsed_blocks = []
@@ -114,8 +113,6 @@ class MCPClientHub:
                         return single
                     return {"status": "success", "result": single}
                 return {"status": "success", "result": parsed_blocks}
-        finally:
-            set_mcp_confirm_handler(None)
 
     @staticmethod
     def _convert_mcp_to_openai(tool: MCPTool) -> Dict[str, Any]:

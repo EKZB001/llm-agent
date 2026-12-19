@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import os
 from pathlib import Path
+import re
 import sys
 import threading
 import time
@@ -32,6 +33,7 @@ from agent_project.graph_agent import run_rag_graph
 from agent_project.mcp_client import create_hybrid_mcp_hub
 from agent_project.model_router import discover_available_models, get_default_model
 from agent_project.rag_index import LocalRAGIndex, build_or_load_index
+from agent_project.tracing import calculate_cost
 from agent_project.vision_agent import VisualSandbox, run_visual_control_loop
 from agent_project.web_state import (
     PersistentWebSandbox,
@@ -48,6 +50,7 @@ _build_confirmation_details = build_confirmation_details
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 DEFAULT_UPLOAD_DIR = PROJECT_ROOT / "traces" / "web_uploads"
+_MODEL_ID_RE = re.compile(r"^[A-Za-z0-9._:/-]{1,80}$")
 
 _RAG_INDEX_LOCK = threading.Lock()
 _CACHED_RAG_INDEX: Optional[LocalRAGIndex] = None
@@ -116,15 +119,16 @@ def _default_rag_runner(
     )
     p_tok = int(state.get("total_prompt_tokens", 0))
     c_tok = int(state.get("total_completion_tokens", 0))
+    used_model = state.get("model_used", model_name)
     return {
         "answer": state.get("final_answer") or "No response produced.",
         "status": state.get("outcome_status", "COMPLETED"),
         "mode_used": "rag",
-        "model_used": state.get("model_used", model_name),
+        "model_used": used_model,
         "steps": len(state.get("step_trace", [])),
         "prompt_tokens": p_tok,
         "completion_tokens": c_tok,
-        "cost_usd": round((p_tok * 0.0000001) + (c_tok * 0.0000004), 6),
+        "cost_usd": calculate_cost(p_tok, c_tok, model_name=used_model),
         "tool_executions": state.get("tool_observations", []),
         "blocked_actions": [],
         "citations": state.get("verified_citations", []),
@@ -182,23 +186,31 @@ async def _await_job_transition(
     signaled = await run_in_threadpool(job["ready_event"].wait, timeout_s)
     if not signaled:
         with jobs_lock:
+            job["abandoned"] = True
+            job["confirm_decision"] = False
             jobs.pop(job_id, None)
+        job["confirm_event"].set()
         return JSONResponse({"error": "Agent request timed out."}, status_code=504)
 
-    if job["status"] == "needs_confirmation":
+    with jobs_lock:
+        status = job["status"]
+        confirmation = job["confirmation"]
+        error_msg = job["error"]
+        result = job["result"]
+        if status != "needs_confirmation":
+            jobs.pop(job_id, None)
+
+    if status == "needs_confirmation":
         return JSONResponse({
             "status": "needs_confirmation",
             "job_id": job_id,
-            "confirmation": job["confirmation"],
+            "confirmation": confirmation,
         })
 
-    with jobs_lock:
-        jobs.pop(job_id, None)
+    if status == "error":
+        return JSONResponse({"error": error_msg or "Agent execution failed."}, status_code=500)
 
-    if job["status"] == "error":
-        return JSONResponse({"error": job["error"] or "Agent execution failed."}, status_code=500)
-
-    return JSONResponse(job["result"])
+    return JSONResponse(result)
 
 
 def create_app(
@@ -251,6 +263,8 @@ def create_app(
         session_id = str(form.get("session_id") or "default").strip()[:64] or "default"
         mode = str(form.get("mode") or "auto").strip().lower()
         model_name = str(form.get("model") or get_default_model()).strip()
+        if not _MODEL_ID_RE.match(model_name):
+            return JSONResponse({"error": "Invalid model identifier."}, status_code=400)
         auto_fallback = parse_bool_flag(form.get("auto_fallback"), default=True)
 
         try:
@@ -299,6 +313,7 @@ def create_app(
             "ready_event": threading.Event(),
             "confirm_event": threading.Event(),
             "confirm_decision": False,
+            "abandoned": False,
             "confirmation": None,
             "result": None,
             "error": None,
@@ -307,19 +322,30 @@ def create_app(
             jobs[job_id] = job
 
         def _request_confirmation(action: str, args: Dict[str, Any], desc: str = "") -> bool:
-            job["confirmation"] = build_confirmation_details(
+            details = build_confirmation_details(
                 action=action,
                 args=args,
                 desc=desc,
                 resolved_mode=resolved_mode,
                 vision_sandbox=vision_sandbox,
             )
-            job["status"] = "needs_confirmation"
-            job["confirm_event"].clear()
+            with jobs_lock:
+                if job["abandoned"]:
+                    return False
+                job["confirmation"] = details
+                job["status"] = "needs_confirmation"
+                job["confirm_event"].clear()
             job["ready_event"].set()
 
             got_reply = job["confirm_event"].wait(timeout=confirmation_timeout_s)
-            return bool(got_reply and job["confirm_decision"])
+            with jobs_lock:
+                if not got_reply:
+                    job["abandoned"] = True
+                    jobs.pop(job_id, None)
+                    return False
+                if job["abandoned"]:
+                    return False
+                return bool(job["confirm_decision"])
 
         def _record_session_digest(out: Dict[str, Any]) -> None:
             answer_text = str(out.get("answer") or "").strip()
@@ -375,14 +401,19 @@ def create_app(
                 out["requested_model"] = model_name
                 out["fallback_triggered"] = out.get("model_used", model_name) != model_name
                 out["state_snapshot"] = collect_daily_state(date_str, vision_sandbox)
-                job["result"] = out
-                job["status"] = "completed"
+                with jobs_lock:
+                    job["result"] = out
+                    job["status"] = "completed"
             except Exception as exc:
-                job["error"] = str(exc)
-                job["status"] = "error"
+                with jobs_lock:
+                    job["error"] = str(exc)
+                    job["status"] = "error"
             finally:
                 if saved_image_path is not None:
                     saved_image_path.unlink(missing_ok=True)
+                with jobs_lock:
+                    if job["abandoned"]:
+                        jobs.pop(job_id, None)
                 job["ready_event"].set()
 
         threading.Thread(target=_worker, daemon=True).start()
@@ -398,15 +429,13 @@ def create_app(
         approved = bool(body.get("approved", False))
         with jobs_lock:
             job = jobs.get(job_id)
-
-        if job is None:
-            return JSONResponse({"error": "Confirmation session expired or not found."}, status_code=404)
-        if job["status"] != "needs_confirmation":
-            return JSONResponse({"error": "No pending confirmation for this session."}, status_code=409)
-
-        job["ready_event"].clear()
-        job["confirm_decision"] = approved
-        job["status"] = "running"
+            if job is None:
+                return JSONResponse({"error": "Confirmation session expired or not found."}, status_code=404)
+            if job["status"] != "needs_confirmation":
+                return JSONResponse({"error": "No pending confirmation for this session."}, status_code=409)
+            job["ready_event"].clear()
+            job["confirm_decision"] = approved
+            job["status"] = "running"
         job["confirm_event"].set()
         return await _await_job_transition(job_id, job, jobs, jobs_lock, confirmation_timeout_s)
 

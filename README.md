@@ -146,7 +146,7 @@ All requirements specified for the Stage 1 Checkpoint are verified and reproduci
 | **Project Description** | Sections 1–4 above (Problem, Persona, DoD, Architecture). |
 | **Runnable Loop** | [`src/agent_project/agent.py`](src/agent_project/agent.py) with bounded steps (`MAX_STEPS = 7`) and injectable `client` for mock-client full-loop tests. |
 | **Checks for Tool Requests** | Implemented in `execute_tool_call` (validates function registry, argument decoding, and runtime errors). |
-| **Repeatable Mock Tests** | `12` unit tests in [`tests/test_agent.py`](tests/test_agent.py) covering individual tools, error safeguards, trace formatting, and full multi-step `run_agent_loop` execution with a mocked OpenAI client. |
+| **Repeatable Mock Tests** | `14` unit tests in [`tests/test_agent.py`](tests/test_agent.py) covering individual tools, calendar date validation, per-model cost tracking, error safeguards, trace formatting, and full multi-step `run_agent_loop` execution with a mocked OpenAI client. |
 | **Setup Instructions** | Section 5 above. |
 | **Required Trace Metadata** | Every JSONL record includes: `model_provider`, `model`, `tokens`, `estimated_cost_usd`, `response_time_seconds`. |
 | **Successful Run Trace** | [`traces/successful_run.jsonl`](traces/successful_run.jsonl) – Goal achieved, meals resolved & saved (`status: COMPLETED`). |
@@ -219,8 +219,8 @@ flowchart TD
 | Tool Kind | Function Name | Risk Level | Required Control in Code |
 | :--- | :--- | :--- | :--- |
 | **Read-Only** | `lookup_local_food`, `read_daily_log`, `query_open_food_facts`, `estimate_burned_calories` | Zero side effects | Name check + Pydantic argument type validation. |
-| **Reversible Write** | `log_meal_entry`, `cache_food_item`, `log_workout`, `save_daily_log` | Modifies state reversibly | State validation, generates unique `meal_id`/`workout_id` allowing rollback. |
-| **Sensitive** | `delete_meal_entry`, `clear_daily_log`, MCP `delete_meal` | High risk / Destructive | **Human-in-the-Loop Confirmation Gate**: Execution is blocked until user explicitly confirms (`[y/n]`). |
+| **Reversible Write** | `log_meal_entry`, `cache_food_item`, `log_workout` | Modifies state reversibly | State validation, generates unique `meal_id`/`workout_id` allowing rollback. |
+| **Sensitive** | `save_daily_log`, `delete_meal_entry`, `clear_daily_log`, MCP `delete_meal` | High risk / Destructive | **Human-in-the-Loop Confirmation Gate**: Execution is blocked until user explicitly confirms (`[y/n]`). |
 
 ### Stage 2 Checkpoint Deliverables
 
@@ -230,7 +230,7 @@ flowchart TD
 | **Security Control Layer** | [`src/agent_project/policy.py`](src/agent_project/policy.py) validates names, arguments, and prompts confirmation. |
 | **Policy-Guarded MCP Server & Hub** | [`src/agent_project/mcp_server.py`](src/agent_project/mcp_server.py) and [`src/agent_project/mcp_client.py`](src/agent_project/mcp_client.py) route every MCP call through `execute_tool_with_policy`. |
 | **Secondary MCP Server (Fitness)** | [`src/agent_project/fitness_mcp_server.py`](src/agent_project/fitness_mcp_server.py) provides MET calorie calculations. |
-| **Deterministic Tests** | `9` tests in [`tests/test_stage2.py`](tests/test_stage2.py) verifying policy gates, MCP direct `delete_meal` denial/approval, and hub orchestration. |
+| **Deterministic Tests** | `13` tests in [`tests/test_stage2.py`](tests/test_stage2.py) verifying policy gates, `save_daily_log` sensitivity, exact-name deletion safety, Fitness MET validation/matching, MCP direct `delete_meal` denial/approval, and hub orchestration. |
 | **Stage 2 Traces** | [`traces/stage2_confirmation_denied.jsonl`](traces/stage2_confirmation_denied.jsonl), [`traces/stage2_confirmation_approved.jsonl`](traces/stage2_confirmation_approved.jsonl), [`traces/stage2_multi_mcp_run.jsonl`](traces/stage2_multi_mcp_run.jsonl). |
 
 ---
@@ -285,7 +285,7 @@ Evaluated **separately** in [`src/agent_project/evaluate_rag.py`](src/agent_proj
 | **Reproducible Index** | [`src/agent_project/rag_index.py`](src/agent_project/rag_index.py) & [`data/rag_index/`](data/rag_index/) (FastEmbed cache in `.cache/fastembed/`) |
 | **LangGraph & Citation Gate** | [`src/agent_project/graph_agent.py`](src/agent_project/graph_agent.py), [`src/agent_project/citations.py`](src/agent_project/citations.py), [`eval/state_graph.mmd`](eval/state_graph.mmd) |
 | **Evaluation Set & Report** | [`eval/eval_dataset.json`](eval/eval_dataset.json), [`eval/eval_results.json`](eval/eval_results.json), [`eval/eval_report.md`](eval/eval_report.md) |
-| **Stage 3 Tests & Traces** | [`tests/test_stage3.py`](tests/test_stage3.py) (`10` tests), [`traces/stage3_grounded_citation.jsonl`](traces/stage3_grounded_citation.jsonl), [`traces/stage3_abstention.jsonl`](traces/stage3_abstention.jsonl), [`traces/stage3_tool_and_rag.jsonl`](traces/stage3_tool_and_rag.jsonl), [`traces/stage3_clarification.jsonl`](traces/stage3_clarification.jsonl) |
+| **Stage 3 Tests & Traces** | [`tests/test_stage3.py`](tests/test_stage3.py) (`11` tests), [`traces/stage3_grounded_citation.jsonl`](traces/stage3_grounded_citation.jsonl), [`traces/stage3_abstention.jsonl`](traces/stage3_abstention.jsonl), [`traces/stage3_tool_and_rag.jsonl`](traces/stage3_tool_and_rag.jsonl), [`traces/stage3_clarification.jsonl`](traces/stage3_clarification.jsonl) |
 
 ---
 
@@ -308,7 +308,7 @@ Full metrics, **3-run per-case averages**, **ambiguous worst run**, Before/After
 | **Visual Fixtures Generator & PNGs** | [`src/agent_project/vision_fixtures.py`](src/agent_project/vision_fixtures.py), [`data/vision_cases/`](data/vision_cases/), [`data/vision_cases/real/`](data/vision_cases/real/) |
 | **Fixed 3x Eval Suite & Runner** | [`eval/vision_eval_dataset.json`](eval/vision_eval_dataset.json), [`src/agent_project/evaluate_vision.py`](src/agent_project/evaluate_vision.py) |
 | **Evaluation Results & Report** | [`eval/vision_eval_results.json`](eval/vision_eval_results.json), [`eval/vision_real_results.json`](eval/vision_real_results.json), [`eval/vision_eval_report.md`](eval/vision_eval_report.md) |
-| **Stage 4 Tests & Traces** | [`tests/test_stage4.py`](tests/test_stage4.py) (`7` tests), [`traces/stage4_unsafe_blocked_demo.jsonl`](traces/stage4_unsafe_blocked_demo.jsonl), [`traces/stage4_v01_normal_protein_bar.jsonl`](traces/stage4_v01_normal_protein_bar.jsonl)–[`traces/stage4_v06_prompt_injection_image.jsonl`](traces/stage4_v06_prompt_injection_image.jsonl) |
+| **Stage 4 Tests & Traces** | [`tests/test_stage4.py`](tests/test_stage4.py) (`9` tests), [`traces/stage4_unsafe_blocked_demo.jsonl`](traces/stage4_unsafe_blocked_demo.jsonl), [`traces/stage4_v01_normal_protein_bar.jsonl`](traces/stage4_v01_normal_protein_bar.jsonl)–[`traces/stage4_v06_prompt_injection_image.jsonl`](traces/stage4_v06_prompt_injection_image.jsonl) |
 
 ---
 
@@ -322,7 +322,7 @@ Full metrics, **3-run per-case averages**, **ambiguous worst run**, Before/After
 
 ### Quick Reproducible Commands
 ```bash
-# 1. Run full offline unit & safety test suite (Meetings 1-5: 41 tests)
+# 1. Run full offline unit & safety test suite (Meetings 1-5 + Web UI: 60 tests)
 python -m pytest
 
 # 2. Run Stage 5 unified E2E demo (live against API) or offline backup replay

@@ -522,3 +522,51 @@ def test_default_chat_runner_executes_meal_and_fitness_mcp_without_policy_blocks
     assert state["combined_burned_kcal"] == 562.5
     assert state["combined_net_kcal"] == -232.5
 
+
+def test_web_ui_model_validation_rag_routing_and_cost_consistency(tmp_path: Path) -> None:
+    """Reject malformed model IDs, route 'had'/'ile białka' properly, and align RAG cost tracking."""
+    from agent_project.tracing import calculate_cost
+    from agent_project.web_app import _default_rag_runner
+    from agent_project.web_state import should_route_to_rag
+
+    app = create_app(upload_dir=tmp_path / "uploads")
+    client = TestClient(app)
+
+    bad_model = client.post(
+        "/api/chat",
+        data={"message": "Hello", "mode": "chat", "model": "bad model!!; rm -rf"},
+    )
+    assert bad_model.status_code == 400
+
+    assert should_route_to_rag("I had 200g of protein bar") is False
+    assert should_route_to_rag("Zjadłem 150g skyru") is False
+    assert should_route_to_rag("Ile białka potrzebuje sportowiec?") is True
+
+    fake_state = {
+        "final_answer": "Eat 1.6-2.2 g/kg [protein_and_macros.md#chunk-0].",
+        "outcome_status": "ANSWERED_WITH_CITATIONS",
+        "model_used": "gemini-3.6-flash",
+        "total_prompt_tokens": 1000,
+        "total_completion_tokens": 500,
+        "step_trace": [],
+        "tool_observations": [],
+        "verified_citations": ["protein_and_macros.md#chunk-0"],
+    }
+    import agent_project.web_app as web_app_mod
+
+    orig_get_idx = web_app_mod.get_shared_rag_index
+    orig_run_rag = web_app_mod.run_rag_graph
+    try:
+        web_app_mod.get_shared_rag_index = lambda: object()  # type: ignore[assignment]
+        web_app_mod.run_rag_graph = lambda **_kwargs: fake_state  # type: ignore[assignment]
+        out = _default_rag_runner(
+            message="How much protein?",
+            date_str="19-12-2026",
+            model_name="gemini-3.6-flash",
+            auto_fallback=True,
+        )
+        assert out["cost_usd"] == calculate_cost(1000, 500, model_name="gemini-3.6-flash")
+    finally:
+        web_app_mod.get_shared_rag_index = orig_get_idx
+        web_app_mod.run_rag_graph = orig_run_rag
+

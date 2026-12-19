@@ -7,12 +7,24 @@ and tracking daily physical activities. Runs over stdio transport.
 from __future__ import annotations
 import json
 from pathlib import Path
+import re
+import threading
 from typing import Any, Dict, List
 from mcp.server import MCPServer
+from pydantic import ValidationError
+
+from agent_project.policy import (
+    EstimateBurnedCaloriesArgs,
+    GetDailyWorkoutsArgs,
+    LogWorkoutArgs,
+)
+from agent_project.tools import _atomic_write_json, _next_numeric_id
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 EXERCISE_DB_FILE = PROJECT_ROOT / "data" / "exercise_db.json"
 WORKOUTS_FILE = PROJECT_ROOT / "data" / "workouts.json"
+
+_FITNESS_FILE_LOCK = threading.RLock()
 
 mcp = MCPServer("MacroTrack-Fitness")
 
@@ -38,9 +50,31 @@ def _load_workouts() -> List[Dict[str, Any]]:
 
 
 def _save_workouts(workouts: List[Dict[str, Any]]) -> None:
-    WORKOUTS_FILE.parent.mkdir(parents=True, exist_ok=True)
-    with open(WORKOUTS_FILE, "w", encoding="utf-8") as f:
-        json.dump(workouts, f, ensure_ascii=False, indent=2)
+    _atomic_write_json(WORKOUTS_FILE, workouts)
+
+
+def _match_exercise(clean_name: str, exercises: List[Dict[str, Any]]) -> Dict[str, Any] | None:
+    """Match an exercise preferring exact match, then longest whole-word/substring match."""
+    exact = next((ex for ex in exercises if ex["name"].strip().lower() == clean_name), None)
+    if exact:
+        return exact
+
+    word_matches = [
+        ex
+        for ex in exercises
+        if re.search(rf"\b{re.escape(ex['name'].strip().lower())}\b", clean_name)
+    ]
+    if word_matches:
+        return max(word_matches, key=lambda ex: len(ex["name"]))
+
+    partial_matches = [
+        ex
+        for ex in exercises
+        if ex["name"].strip().lower() in clean_name or clean_name in ex["name"].strip().lower()
+    ]
+    if partial_matches:
+        return max(partial_matches, key=lambda ex: len(ex["name"]))
+    return None
 
 
 @mcp.tool()
@@ -54,32 +88,41 @@ def estimate_burned_calories(
     Supports ~22 specific sports, with fallback to intensity categories (low, moderate, high).
     Formula: Calories = MET * weight_kg * (duration_minutes / 60)
     """
-    clean_name = activity.strip().lower()
-    exercises = _load_exercises()
+    try:
+        validated = EstimateBurnedCaloriesArgs(
+            activity=activity,
+            duration_minutes=duration_minutes,
+            intensity=intensity.strip().lower(),
+            user_weight_kg=user_weight_kg,
+        )
+    except ValidationError as err:
+        return {
+            "status": "error",
+            "error_type": "VALIDATION_FAILED",
+            "message": f"Invalid arguments for estimate_burned_calories: {err}",
+        }
 
-    matched_ex = next(
-        (ex for ex in exercises if ex["name"].lower() in clean_name or clean_name in ex["name"].lower()),
-        None,
-    )
+    clean_name = validated.activity.strip().lower()
+    exercises = _load_exercises()
+    matched_ex = _match_exercise(clean_name, exercises)
 
     if matched_ex:
         met = matched_ex["met"]
         match_type = "exact_sport_match"
         note = f"Matched activity in exercise database: '{matched_ex['name']}' (MET {met})."
     else:
-        intensity_clean = intensity.strip().lower()
-        met = DEFAULT_INTENSITY_MET.get(intensity_clean, DEFAULT_INTENSITY_MET["moderate"])
+        met = DEFAULT_INTENSITY_MET.get(validated.intensity, DEFAULT_INTENSITY_MET["moderate"])
         match_type = "intensity_fallback"
         note = (
-            f"Activity '{activity}' is not in the local database. "
-            f"Applied safe fallback multiplier for '{intensity_clean}' intensity (MET {met})."
+            f"Activity '{validated.activity}' is not in the local database. "
+            f"Applied safe fallback multiplier for '{validated.intensity}' intensity (MET {met})."
         )
 
-    burned = round(met * user_weight_kg * (duration_minutes / 60.0), 1)
+    burned = round(met * validated.user_weight_kg * (validated.duration_minutes / 60.0), 1)
 
     return {
-        "activity": activity,
-        "duration_minutes": duration_minutes,
+        "activity": validated.activity,
+        "duration_minutes": validated.duration_minutes,
         "burned_calories": burned,
         "met_used": met,
         "match_type": match_type,
@@ -96,28 +139,49 @@ def log_workout(
     user_weight_kg: float = 75.0,
 ) -> Dict[str, Any]:
     """Record a completed workout session with computed calorie burn into data/workouts.json."""
+    try:
+        validated = LogWorkoutArgs(
+            date_str=date_str,
+            activity=activity,
+            duration_minutes=duration_minutes,
+            intensity=intensity.strip().lower(),
+            user_weight_kg=user_weight_kg,
+        )
+    except ValidationError as err:
+        return {
+            "status": "error",
+            "error_type": "VALIDATION_FAILED",
+            "message": f"Invalid arguments for log_workout: {err}",
+        }
+
     burn_info = estimate_burned_calories(
-        activity=activity,
-        duration_minutes=duration_minutes,
-        intensity=intensity,
-        user_weight_kg=user_weight_kg,
+        activity=validated.activity,
+        duration_minutes=validated.duration_minutes,
+        intensity=validated.intensity,
+        user_weight_kg=validated.user_weight_kg,
     )
+    if burn_info.get("status") == "error":
+        return burn_info
 
-    workouts = _load_workouts()
-    workout_id = f"work_{len(workouts) + 1:03d}"
+    with _FITNESS_FILE_LOCK:
+        workouts = _load_workouts()
+        workout_id = _next_numeric_id(workouts, "workout_id", "work_")
 
-    entry = {
-        "workout_id": workout_id,
-        "date": date_str,
-        "activity": activity,
-        "duration_minutes": duration_minutes,
-        "burned_calories": burn_info["burned_calories"],
-        "match_type": burn_info["match_type"],
-    }
-    workouts.append(entry)
-    _save_workouts(workouts)
+        entry = {
+            "workout_id": workout_id,
+            "date": validated.date_str,
+            "activity": validated.activity,
+            "duration_minutes": validated.duration_minutes,
+            "burned_calories": burn_info["burned_calories"],
+            "match_type": burn_info["match_type"],
+        }
+        workouts.append(entry)
+        _save_workouts(workouts)
 
-    daily_total = round(sum(w["burned_calories"] for w in workouts if w.get("date") == date_str), 1)
+        daily_total = round(
+            sum(w["burned_calories"] for w in workouts if w.get("date") == validated.date_str),
+            1,
+        )
 
     return {
         "status": "success",
@@ -129,12 +193,22 @@ def log_workout(
 @mcp.tool()
 def get_daily_workouts(date_str: str) -> Dict[str, Any]:
     """Retrieve all logged workouts and cumulative burned calories for a date (DD-MM-YYYY)."""
-    workouts = _load_workouts()
-    days_workouts = [w for w in workouts if w.get("date") == date_str]
-    total_burned = round(sum(w.get("burned_calories", 0.0) for w in days_workouts), 1)
+    try:
+        validated = GetDailyWorkoutsArgs(date_str=date_str)
+    except ValidationError as err:
+        return {
+            "status": "error",
+            "error_type": "VALIDATION_FAILED",
+            "message": f"Invalid arguments for get_daily_workouts: {err}",
+        }
+
+    with _FITNESS_FILE_LOCK:
+        workouts = _load_workouts()
+        days_workouts = [w for w in workouts if w.get("date") == validated.date_str]
+        total_burned = round(sum(w.get("burned_calories", 0.0) for w in days_workouts), 1)
 
     return {
-        "date": date_str,
+        "date": validated.date_str,
         "workouts_count": len(days_workouts),
         "total_burned_calories": total_burned,
         "workouts": days_workouts,

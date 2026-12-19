@@ -35,6 +35,9 @@ def should_route_to_rag(message: str) -> bool:
         "add ",
         "eat ",
         "ate ",
+        "had ",
+        "drank ",
+        "consumed ",
         "record ",
         "delete ",
         "remove ",
@@ -48,6 +51,15 @@ def should_route_to_rag(message: str) -> bool:
         "daily log",
         "open food facts",
         "barcode",
+        "zjadłem",
+        "zjadłam",
+        "wypiłem",
+        "wypiłam",
+        "zapisz",
+        "dodaj",
+        "usuń",
+        "wyczyść",
+        "trening",
     )
     if any(verb in lower for verb in action_verbs):
         return False
@@ -76,6 +88,14 @@ def should_route_to_rag(message: str) -> bool:
         "wada",
         "prescription",
         "medication",
+        "ile białka",
+        "zalec",
+        "kreatyn",
+        "nawodnien",
+        "elektrolit",
+        "kofein",
+        "suplement",
+        "wytyczn",
     )
     return any(cue in lower for cue in rag_cues)
 
@@ -225,7 +245,10 @@ class PersistentWebSandbox(VisualSandbox):
 
         if action_name in persisted_handlers:
             self.executed_actions.append({"action": action_name, "args": args})
-            return {"status": "success", "result": persisted_handlers[action_name](args)}
+            res = persisted_handlers[action_name](args)
+            if isinstance(res, dict) and res.get("status") == "error":
+                return res
+            return {"status": "success", "result": res}
 
         if action_name == "delete_meal_entry":
             self.executed_actions.append({"action": action_name, "args": args})

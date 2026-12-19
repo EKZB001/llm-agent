@@ -13,9 +13,9 @@ from agent_project.tracing import calculate_cost, init_trace_file, record_step
 
 
 def test_read_daily_log_new_day() -> None:
-    data = read_daily_log("99-99-9999")
+    data = read_daily_log("01-01-2099")
     assert data["status"] == "new_day"
-    assert data["date"] == "99-99-9999"
+    assert data["date"] == "01-01-2099"
     assert data["daily_totals"]["calories"] == 0.0
     assert data["meals"] == []
 
@@ -39,9 +39,15 @@ def test_lookup_local_food_not_found() -> None:
 
 
 def test_execute_tool_call_valid() -> None:
-    res = execute_tool_call("read_daily_log", '{"date_str": "99-99-9999"}')
+    res = execute_tool_call("read_daily_log", '{"date_str": "01-01-2099"}')
     assert "result" in res
     assert res["result"]["status"] == "new_day"
+
+
+def test_policy_rejects_invalid_calendar_date() -> None:
+    res = execute_tool_call("read_daily_log", '{"date_str": "99-99-9999"}')
+    assert res["status"] == "error"
+    assert res["error_type"] == "VALIDATION_FAILED"
 
 
 def test_execute_tool_call_invalid_name() -> None:
@@ -57,6 +63,14 @@ def test_execute_tool_call_malformed_json() -> None:
 def test_calculate_cost() -> None:
     cost = calculate_cost(1000, 500)
     assert cost > 0.0
+
+
+def test_calculate_cost_per_model() -> None:
+    flash_lite = calculate_cost(1_000_000, 1_000_000, model_name="gemini-3.5-flash-lite")
+    flash_36 = calculate_cost(1_000_000, 1_000_000, model_name="gemini-3.6-flash")
+    assert flash_lite == 0.5
+    assert flash_36 == 4.5
+    assert flash_lite < flash_36
 
 
 def test_record_step(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

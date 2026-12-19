@@ -13,7 +13,7 @@ from typing import Any, Dict, List, Sequence, Set
 _BRACKET_TAG_RE = re.compile(r"\[([^\[\]]+)\](?!\()")
 _DOC_REF_RE = re.compile(r"^[A-Za-z0-9_.\-]+\.(?:md|txt|pdf|docx)(?:#chunk-\d+)?$", re.IGNORECASE)
 _TOOL_REF_RE = re.compile(r"^tool:[A-Za-z0-9_]+$")
-_NUMERIC_OR_SOURCE_RE = re.compile(r"^(?:\d+|source:.+)$", re.IGNORECASE)
+_NUMERIC_OR_SOURCE_RE = re.compile(r"^(?:[1-9]\d?|source:.+)$", re.IGNORECASE)
 
 
 def extract_citation_tokens(text: str) -> List[str]:

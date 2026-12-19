@@ -73,12 +73,17 @@ def build_candidate_models(
 
 def is_quota_error(exc: Exception) -> bool:
     """Detect API rate-limit or daily-quota exhaustion errors."""
+    if getattr(exc, "status_code", None) == 429:
+        return True
     msg = str(exc).lower()
     return "429" in msg or "resource_exhausted" in msg or "quota" in msg
 
 
 def is_transient_or_fallback_error(exc: Exception) -> bool:
     """Detect errors that merit retry or switching to a fallback model."""
+    status_code = getattr(exc, "status_code", None)
+    if status_code in (429, 503, 504):
+        return True
     msg = str(exc).lower()
     return (
         is_quota_error(exc)

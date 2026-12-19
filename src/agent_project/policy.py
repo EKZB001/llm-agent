@@ -8,10 +8,13 @@ Implements deterministic behavioral controls in ordinary Python code:
 """
 
 from __future__ import annotations
+
+from collections.abc import Callable
+from datetime import datetime
 from enum import Enum
 import json
-from typing import Any, Callable, Dict, List, Optional, Tuple
-from pydantic import BaseModel, Field, ValidationError
+from typing import Annotated, Any, Dict, List, Literal, Optional, Tuple
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, ValidationError
 
 from agent_project.tools import TOOL_REGISTRY
 
@@ -30,8 +33,8 @@ TOOL_POLICY_MAP: Dict[str, ToolCategory] = {
     # Reversible write
     "cache_food_item": ToolCategory.REVERSIBLE_WRITE,
     "log_meal_entry": ToolCategory.REVERSIBLE_WRITE,
-    "save_daily_log": ToolCategory.REVERSIBLE_WRITE,
     # Sensitive (requires human confirmation)
+    "save_daily_log": ToolCategory.SENSITIVE,
     "delete_meal_entry": ToolCategory.SENSITIVE,
     "clear_daily_log": ToolCategory.SENSITIVE,
 }
@@ -41,8 +44,20 @@ TOOL_POLICY_MAP: Dict[str, ToolCategory] = {
 # PYDANTIC ARGUMENT SCHEMAS (Strict typing and validation)
 # ============================================================================
 
+def _validate_calendar_date(value: str) -> str:
+    """Validate both DD-MM-YYYY format and real calendar validity."""
+    try:
+        datetime.strptime(value, "%d-%m-%Y")
+    except ValueError as err:
+        raise ValueError(f"Invalid calendar date '{value}'. Expected valid DD-MM-YYYY.") from err
+    return value
+
+
+DateStr = Annotated[str, Field(pattern=r"^\d{2}-\d{2}-\d{4}$"), AfterValidator(_validate_calendar_date)]
+
+
 class ReadDailyLogArgs(BaseModel):
-    date_str: str = Field(..., pattern=r"^\d{2}-\d{2}-\d{4}$")
+    date_str: DateStr
 
 
 class LookupLocalFoodArgs(BaseModel):
@@ -80,23 +95,68 @@ class MealItem(BaseModel):
 
 
 class LogMealEntryArgs(BaseModel):
-    date_str: str = Field(..., pattern=r"^\d{2}-\d{2}-\d{4}$")
+    date_str: DateStr
     meal_name: str = Field(..., min_length=1)
     items: List[MealItem] = Field(..., min_length=1)
 
 
+class DailyTotalsPayload(BaseModel):
+    calories: float = Field(default=0.0, ge=0.0)
+    protein: float = Field(default=0.0, ge=0.0)
+    fats: float = Field(default=0.0, ge=0.0)
+    carbs: float = Field(default=0.0, ge=0.0)
+    sugars: float = Field(default=0.0, ge=0.0)
+    salt: float = Field(default=0.0, ge=0.0)
+
+
+class DailyLogMealPayload(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    meal_id: Optional[str] = None
+    name: Optional[str] = None
+    meal_name: Optional[str] = None
+    calories: float = Field(default=0.0, ge=0.0)
+    protein: float = Field(default=0.0, ge=0.0)
+    fats: float = Field(default=0.0, ge=0.0)
+    carbs: float = Field(default=0.0, ge=0.0)
+    sugars: float = Field(default=0.0, ge=0.0)
+    salt: float = Field(default=0.0, ge=0.0)
+    items: List[MealItem] = Field(default_factory=list)
+
+
+class DailyLogPayload(BaseModel):
+    date: DateStr
+    meals: List[DailyLogMealPayload] = Field(default_factory=list)
+    daily_totals: DailyTotalsPayload = Field(default_factory=DailyTotalsPayload)
+
+
 class SaveDailyLogArgs(BaseModel):
-    date_str: str = Field(..., pattern=r"^\d{2}-\d{2}-\d{4}$")
-    updated_log: Dict[str, Any]
+    date_str: DateStr
+    updated_log: DailyLogPayload
 
 
 class DeleteMealEntryArgs(BaseModel):
-    date_str: str = Field(..., pattern=r"^\d{2}-\d{2}-\d{4}$")
+    date_str: DateStr
     meal_id: str = Field(..., min_length=1)
 
 
 class ClearDailyLogArgs(BaseModel):
-    date_str: str = Field(..., pattern=r"^\d{2}-\d{2}-\d{4}$")
+    date_str: DateStr
+
+
+class EstimateBurnedCaloriesArgs(BaseModel):
+    activity: str = Field(..., min_length=1)
+    duration_minutes: int = Field(..., gt=0, le=600)
+    intensity: Literal["low", "moderate", "high"] = "moderate"
+    user_weight_kg: float = Field(default=75.0, gt=20.0, le=300.0)
+
+
+class LogWorkoutArgs(EstimateBurnedCaloriesArgs):
+    date_str: DateStr
+
+
+class GetDailyWorkoutsArgs(BaseModel):
+    date_str: DateStr
 
 
 ARGUMENT_VALIDATORS: Dict[str, type[BaseModel]] = {
