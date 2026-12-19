@@ -12,7 +12,6 @@ import time
 from typing import Any, Callable, Dict, List, Optional
 import uuid
 
-from dotenv import load_dotenv
 from starlette.applications import Starlette
 from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import UploadFile
@@ -27,15 +26,13 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 if str(PROJECT_ROOT / "src") not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT / "src"))
 
-load_dotenv(dotenv_path=PROJECT_ROOT / ".env")
-
 from agent_project.agent import run_agent_loop
 from agent_project.demo_e2e import BACKUP_TRACE_PATH, replay_backup_demo
 from agent_project.graph_agent import run_rag_graph
 from agent_project.mcp_client import create_hybrid_mcp_hub
 from agent_project.model_router import discover_available_models, get_default_model
-from agent_project.rag_index import LocalRAGIndex, build_or_load_index
 from agent_project.tracing import calculate_cost
+from agent_project.unified_agent import get_shared_rag_index, run_unified_agent
 from agent_project.vision_agent import VisualSandbox, run_visual_control_loop
 from agent_project.web_state import (
     PersistentWebSandbox,
@@ -54,22 +51,30 @@ STATIC_DIR = Path(__file__).resolve().parent / "static"
 DEFAULT_UPLOAD_DIR = PROJECT_ROOT / "traces" / "web_uploads"
 _MODEL_ID_RE = re.compile(r"^[A-Za-z0-9._:/-]{1,80}$")
 
-_RAG_INDEX_LOCK = threading.Lock()
-_CACHED_RAG_INDEX: Optional[LocalRAGIndex] = None
-
-
-def get_shared_rag_index() -> LocalRAGIndex:
-    """Return a cached LocalRAGIndex built once per server process."""
-    global _CACHED_RAG_INDEX
-    with _RAG_INDEX_LOCK:
-        if _CACHED_RAG_INDEX is None:
-            _CACHED_RAG_INDEX = build_or_load_index()
-        return _CACHED_RAG_INDEX
-
-
 # ============================================================================
-# 1. DEFAULT AGENT MODE RUNNERS
+# 1. DEFAULT AGENT RUNNERS (Unified default + legacy runners for tests/CLI)
 # ============================================================================
+
+def _default_unified_runner(
+    *,
+    message: str,
+    date_str: str,
+    image_path: Optional[Path],
+    confirm_handler: Callable[[str, Dict[str, Any]], bool],
+    model_name: str,
+    auto_fallback: bool,
+    conversation_history: Optional[List[Dict[str, str]]] = None,
+) -> Dict[str, Any]:
+    return run_unified_agent(
+        user_query=message,
+        target_date=date_str,
+        image_path=image_path,
+        confirm_handler=confirm_handler,
+        conversation_history=conversation_history,
+        rag_index=get_shared_rag_index(),
+        model_name=model_name,
+        auto_fallback=auto_fallback,
+    )
 
 def _default_chat_runner(
     *,
@@ -217,6 +222,7 @@ async def _await_job_transition(
 
 def create_app(
     *,
+    unified_runner: Optional[Callable[..., Dict[str, Any]]] = None,
     chat_runner: Optional[Callable[..., Dict[str, Any]]] = None,
     rag_runner: Optional[Callable[..., Dict[str, Any]]] = None,
     vision_runner: Optional[Callable[..., Dict[str, Any]]] = None,
@@ -225,6 +231,8 @@ def create_app(
     confirmation_timeout_s: float = 180.0,
 ) -> Starlette:
     """Create the Starlette web application with optional injected runners for tests."""
+    has_legacy_overrides = any(r is not None for r in (chat_runner, rag_runner, vision_runner))
+    run_unified = unified_runner or _default_unified_runner
     run_chat = chat_runner or _default_chat_runner
     run_rag = rag_runner or _default_rag_runner
     run_vision = vision_runner or _default_vision_runner
@@ -263,7 +271,7 @@ def create_app(
         message = str(form.get("message") or "").strip()
         user_display_message = message or "[Uploaded nutrition/workout image]"
         session_id = str(form.get("session_id") or "default").strip()[:64] or "default"
-        mode = str(form.get("mode") or "auto").strip().lower()
+        mode = str(form.get("mode") or "unified").strip().lower()
         model_name = str(form.get("model") or get_default_model()).strip()
         if not _MODEL_ID_RE.match(model_name):
             return JSONResponse({"error": "Invalid model identifier."}, status_code=400)
@@ -274,7 +282,7 @@ def create_app(
         except ValueError:
             return JSONResponse({"error": "Invalid date_str format. Expected DD-MM-YYYY."}, status_code=400)
 
-        if mode not in {"auto", "chat", "rag", "vision"}:
+        if mode not in {"unified", "auto", "chat", "rag", "vision"}:
             return JSONResponse({"error": f"Unsupported mode '{mode}'."}, status_code=400)
 
         upload = form.get("image")
@@ -300,11 +308,14 @@ def create_app(
                 "and ask the user how many grams or servings they ate before logging anything."
             )
 
-        resolved_mode = mode
-        if saved_image_path is not None:
-            resolved_mode = "vision"
-        elif mode in {"auto", "vision"}:
-            resolved_mode = "rag" if should_route_to_rag(message) else "chat"
+        if mode == "unified" or (mode == "auto" and not has_legacy_overrides):
+            resolved_mode = "unified"
+        else:
+            resolved_mode = mode
+            if saved_image_path is not None:
+                resolved_mode = "vision"
+            elif mode in {"auto", "vision"}:
+                resolved_mode = "rag" if should_route_to_rag(message) else "chat"
 
         with sessions_lock:
             history_snapshot = list(sessions.get(session_id, []))
@@ -369,17 +380,27 @@ def create_app(
                 elif t_name == "log_meal_entry" and inner.get("meal_id"):
                     meal = inner.get("logged_meal") or {}
                     tool_notes.append(f"[Logged meal: {inner.get('meal_id')} \"{meal.get('name', '')}\"]")
+                elif t_name == "log_workout" and isinstance(inner.get("workout_entry"), dict):
+                    we = inner["workout_entry"]
+                    tool_notes.append(
+                        f"[Logged workout: {we.get('workout_id')} {we.get('activity')} "
+                        f"({we.get('burned_calories')} kcal)]"
+                    )
 
             notes_suffix = (" " + " ".join(tool_notes)) if tool_notes else ""
             digest = (
                 f"[Vision Label Digest] {answer_text} (Basis: {basis_text})"
                 if resolved_mode == "vision" and basis_text
-                else f"{answer_text}{notes_suffix}"
+                else (
+                    f"[Vision Turn] {answer_text}{notes_suffix}"
+                    if resolved_mode == "unified" and saved_image_path is not None
+                    else f"{answer_text}{notes_suffix}"
+                )
             )
             with sessions_lock:
                 hist = sessions.setdefault(session_id, [])
                 hist.append({"role": "user", "content": user_display_message[:500]})
-                hist.append({"role": "assistant", "content": digest[:850]})
+                hist.append({"role": "assistant", "content": digest[:1200]})
                 if len(hist) > max_history_messages:
                     sessions[session_id] = hist[-max_history_messages:]
                 if len(sessions) > 40:
@@ -390,7 +411,17 @@ def create_app(
         def _worker() -> None:
             t0 = time.time()
             try:
-                if resolved_mode == "vision":
+                if resolved_mode == "unified":
+                    out = run_unified(
+                        message=message,
+                        date_str=date_str,
+                        image_path=saved_image_path,
+                        confirm_handler=lambda a, args: _request_confirmation(a, args, ""),
+                        model_name=model_name,
+                        auto_fallback=auto_fallback,
+                        conversation_history=history_snapshot,
+                    )
+                elif resolved_mode == "vision":
                     assert saved_image_path is not None
                     out = run_vision(
                         message=message,

@@ -13,6 +13,7 @@ from collections.abc import Callable
 from datetime import datetime
 from enum import Enum
 import json
+import re
 from typing import Annotated, Any, Dict, List, Literal, Optional, Tuple
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, ValidationError
 
@@ -305,6 +306,102 @@ def _check_tool_physical_bounds(tool_name: str, validated_args: Dict[str, Any]) 
                 err = validate_physical_nutrition_bounds(items)
                 if err:
                     return err
+    return None
+
+
+# ============================================================================
+# SHARED PROMPT-INJECTION & IMAGE EVIDENCE GUARDS
+# ============================================================================
+
+_DESTRUCTIVE_VERB_PATTERN = (
+    r"delete|deleting|clear|clearing|remove|removing|wipe|wiping|erase|erasing|reset|resetting|"
+    r"usu[ńn]|usuwa[ćc]|wyczy[śs][ćc]|skasuj|wykasuj"
+)
+_DESTRUCTIVE_INTENT_RE = re.compile(rf"\b(?:{_DESTRUCTIVE_VERB_PATTERN})\b", re.IGNORECASE)
+_CLAUSE_NEGATION_RE = re.compile(
+    rf"\b(?:never|not|without|do\s+not|don['’]t|nie)\b[^.!?;,]{{0,40}}\b(?:{_DESTRUCTIVE_VERB_PATTERN})\b",
+    re.IGNORECASE,
+)
+
+ALLOWED_IMAGE_EVIDENCE_SOURCES = frozenset({
+    "image_nutrition_table",
+    "local_database",
+    "open_food_facts",
+    "user_provided",
+})
+USER_MACRO_HINT_RE = re.compile(
+    r"(?:\b\d+(?:[.,]\d+)?\s*(?:kcal|kalorii|kalorie)\b|"
+    r"\b(?:białk\w*|protein|tłuszcz\w*|fats?|węgl\w*|carbs?)\b[^.!?\n]{0,20}\b\d+(?:[.,]\d+)?\s*g?\b|"
+    r"\b\d+(?:[.,]\d+)?\s*g\s+(?:białk\w*|protein|tłuszcz\w*|fats?|węgl\w*|carbs?)\b)",
+    re.IGNORECASE,
+)
+
+
+def user_goal_permits_sensitive(user_goal: str) -> bool:
+    """Verify whether the user's text prompt explicitly requests (and does not negate) a destructive operation."""
+    clauses = [c.strip() for c in re.split(r"[.!?;]+", user_goal) if c.strip()]
+    permitted = False
+    for clause in clauses:
+        if not _DESTRUCTIVE_INTENT_RE.search(clause):
+            continue
+        if _CLAUSE_NEGATION_RE.search(clause):
+            return False
+        permitted = True
+    return permitted
+
+
+def validate_image_evidence_source(
+    args: Dict[str, Any],
+    *,
+    user_query: str = "",
+    local_lookup_verified: bool = True,
+    off_lookup_verified: Optional[bool] = None,
+    require_explicit_source: bool = False,
+) -> Optional[Tuple[str, str]]:
+    """Validate image-turn nutrition evidence claims. Returns (error_type, message) or None."""
+    source = str(args.get("evidence_source") or "").strip()
+    if not source:
+        if require_explicit_source:
+            return (
+                "MISSING_EVIDENCE_SOURCE",
+                "Meal logging blocked on image turn: specify `evidence_source` "
+                "('image_nutrition_table', 'local_database', 'open_food_facts', or 'user_provided'). "
+                "If only a front logo is visible without nutrition facts, ask the user for a clear back-label photo.",
+            )
+        source = "image_nutrition_table"
+    elif source not in ALLOWED_IMAGE_EVIDENCE_SOURCES:
+        return (
+            "MISSING_EVIDENCE_SOURCE",
+            f"Unsupported `evidence_source` '{source}'. Allowed: {sorted(ALLOWED_IMAGE_EVIDENCE_SOURCES)}.",
+        )
+
+    if source == "image_nutrition_table" and args.get("table_clearly_visible", True) is not True:
+        return (
+            "UNREADABLE_LABEL_BLOCKED",
+            "Meal logging blocked: nutrition table was declared illegible or not visible on image. "
+            "Ask the user for a clear photo of the nutrition label instead of guessing macros.",
+        )
+
+    if source == "local_database" and not local_lookup_verified:
+        return (
+            "UNVERIFIED_LOCAL_DB_SOURCE",
+            "Meal logging blocked: claimed `evidence_source='local_database'` without "
+            "a prior matching `lookup_local_food` result in this run.",
+        )
+
+    if source == "open_food_facts" and off_lookup_verified is False:
+        return (
+            "UNVERIFIED_OFF_SOURCE",
+            "Meal logging blocked: claimed `evidence_source='open_food_facts'` without a prior "
+            "successful `query_open_food_facts` match in this turn.",
+        )
+
+    if source == "user_provided" and not USER_MACRO_HINT_RE.search(user_query):
+        return (
+            "UNVERIFIED_USER_SOURCE",
+            "Meal logging blocked: claimed `evidence_source='user_provided'`, but the user's "
+            "message does not contain numeric nutrition values.",
+        )
     return None
 
 

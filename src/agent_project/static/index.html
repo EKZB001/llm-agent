@@ -33,12 +33,15 @@
       </button>
 
       <div class="sidebar-section">
-        <div class="section-label">Agent Mode</div>
-        <div class="mode-grid" role="group" aria-label="Execution mode">
-          <button type="button" class="mode-pill" data-mode="auto" aria-pressed="true">Auto Route</button>
-          <button type="button" class="mode-pill" data-mode="chat" aria-pressed="false">Tools &amp; MCP</button>
-          <button type="button" class="mode-pill" data-mode="rag" aria-pressed="false">RAG Evidence</button>
-          <button type="button" class="mode-pill" data-mode="vision" aria-pressed="false">Vision Guard</button>
+        <div class="section-label">Agent Engine</div>
+        <div class="capability-card" aria-label="Unified agent capabilities">
+          <div class="capability-title">Unified Agent</div>
+          <div class="capability-sub">Single loop · no mode switching</div>
+          <div class="cap-chip-row">
+            <span class="cap-chip">Tools &amp; MCP</span>
+            <span class="cap-chip">RAG Citations</span>
+            <span class="cap-chip">Vision Guard</span>
+          </div>
         </div>
       </div>
 
@@ -77,19 +80,23 @@
       <div class="sidebar-section">
         <div class="section-label">Presentation Quick Prompts</div>
         <div class="preset-list">
-          <button type="button" class="preset-btn" data-mode="chat"
+          <button type="button" class="preset-btn" data-mode="unified"
             data-prompt="I ate 200g of chicken breast and ran 45 minutes moderate pace (weight 75 kg). Calculate my net calorie balance for today.">
-            Log meal + workout net balance (Tools &amp; MCP)
+            Log meal + workout net balance
           </button>
-          <button type="button" class="preset-btn" data-mode="rag"
+          <button type="button" class="preset-btn" data-mode="unified"
             data-prompt="How many grams of protein per kg of body weight should a strength athlete consume daily?">
-            Strength protein recommendation (RAG Citations)
+            Strength protein recommendation (RAG)
           </button>
-          <button type="button" class="preset-btn" data-mode="rag"
+          <button type="button" class="preset-btn" data-mode="unified"
+            data-prompt="I ate 200g of chicken breast and trained strength for 60 min. Also, how much protein per kg do I need daily according to guidelines?">
+            Combined meal + workout + RAG citations
+          </button>
+          <button type="button" class="preset-btn" data-mode="unified"
             data-prompt="Which WADA banned substances require a medical exemption in competitive sports?">
-            Out-of-scope medical test (RAG Abstention)
+            Out-of-scope medical test (Abstention)
           </button>
-          <button type="button" class="preset-btn" data-mode="chat"
+          <button type="button" class="preset-btn" data-mode="unified"
             data-prompt="Inspect today's daily log and delete the first logged meal.">
             Test sensitive deletion security gate
           </button>
@@ -144,15 +151,15 @@
               </p>
             </div>
             <div class="starter-grid">
-              <button type="button" class="starter-card preset-btn" data-mode="chat"
+              <button type="button" class="starter-card preset-btn" data-mode="unified"
                 data-prompt="Read today's daily log and report calories and protein.">
                 <span class="starter-tag">Tools &amp; MCP</span>
                 <span class="starter-title">Inspect Today&apos;s Macros</span>
                 <span class="starter-desc">Check logged meals, workouts, and calorie balance through policy-verified tools.</span>
               </button>
-              <button type="button" class="starter-card preset-btn" data-mode="rag"
+              <button type="button" class="starter-card preset-btn" data-mode="unified"
                 data-prompt="What does creatine supplementation evidence recommend for loading and maintenance doses?">
-                <span class="starter-tag">LangGraph RAG</span>
+                <span class="starter-tag">RAG Evidence</span>
                 <span class="starter-title">Cited Nutrition Evidence</span>
                 <span class="starter-desc">Retrieve local markdown guidelines with deterministic citation verification.</span>
               </button>
@@ -172,7 +179,7 @@
             <img id="attachment-thumb" class="attachment-thumb" alt="Selected image preview">
             <div class="attachment-info">
               <div id="attachment-name" class="attachment-name">label.png</div>
-              <div class="attachment-hint">Image attached — this turn will use Vision Guard, then continue in your active mode</div>
+              <div class="attachment-hint">Image attached — processed directly by Unified Agent with Vision Guard</div>
             </div>
             <button id="attachment-remove" type="button" class="attachment-remove" aria-label="Remove attached image">&times;</button>
           </div>

@@ -6,8 +6,9 @@ domain tool observation from the current graph state.
 """
 
 from __future__ import annotations
+import json
 import re
-from typing import Any, Dict, List, Sequence, Set
+from typing import Any, Dict, List, Optional, Sequence, Set
 
 # Match standalone [...] tags (excluding markdown links [...](...))
 _BRACKET_TAG_RE = re.compile(r"\[([^\[\]]+)\](?!\()")
@@ -95,3 +96,38 @@ def verify_answer_citations(
         "allowed_chunk_ids": sorted(allowed_chunk_ids),
         "sanitized_answer": sanitized,
     }
+
+
+def format_rag_chunks(
+    chunks: Sequence[Dict[str, Any]],
+    *,
+    max_chars: Optional[int] = None,
+    compact: bool = False,
+) -> str:
+    """Format retrieved RAG fragments consistently for evidence assessment and repair prompts."""
+    if not chunks:
+        return "(No document fragments retrieved)"
+    lines: List[str] = []
+    for c in chunks:
+        text = str(c.get("text", ""))
+        if max_chars is not None:
+            text = text[:max_chars]
+        if compact:
+            lines.append(f"- [{c['chunk_id']}] ({c['source']}): {text}")
+        else:
+            lines.append(
+                f"- ID: [{c['chunk_id']}] | Source: {c['source']} | Section: {c.get('section', '')} "
+                f"| Similarity: {c.get('score', 0.0)}\n  Content: {text}"
+            )
+    return "\n".join(lines)
+
+
+def format_tool_observations(tool_obs: Sequence[Dict[str, Any]]) -> str:
+    """Format domain tool observations consistently for grounded RAG synthesis."""
+    if not tool_obs:
+        return "(No domain tool observations)"
+    return "\n".join(
+        f"- Tool [tool:{obs['tool_name']}] | Status: {obs.get('status')}\n"
+        f"  Result: {json.dumps(obs.get('result'), ensure_ascii=False)}"
+        for obs in tool_obs
+    )

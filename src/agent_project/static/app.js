@@ -37,7 +37,7 @@
   const confirmDenyBtn = document.getElementById("confirm-deny-btn");
   const confirmApproveBtn = document.getElementById("confirm-approve-btn");
 
-  let selectedMode = "auto";
+  let selectedMode = "unified";
   let sessionId = createSessionId();
   let pendingFile = null;
   let pendingPreviewUrl = null;
@@ -381,6 +381,7 @@
     badges.className = "meta-badges";
 
     const modeLabels = {
+      unified: "Unified Agent",
       chat: "Tools & MCP",
       rag: "LangGraph RAG",
       vision: "Vision Guard",
@@ -391,6 +392,19 @@
     modeSpan.className = "badge mode";
     modeSpan.textContent = modeLabels[data.mode_used] || data.mode_used || "Agent";
     badges.appendChild(modeSpan);
+
+    const capLabels = {
+      tools: "Tools",
+      mcp_fitness: "Fitness MCP",
+      rag: "RAG",
+      vision: "Vision Guard",
+    };
+    (data.capabilities_used || []).forEach((cap) => {
+      const capSpan = document.createElement("span");
+      capSpan.className = "badge";
+      capSpan.textContent = capLabels[cap] || cap;
+      badges.appendChild(capSpan);
+    });
 
     if (data.model_used) {
       const modelSpan = document.createElement("span");
@@ -433,6 +447,7 @@
     pre.textContent = JSON.stringify(
       {
         status: data.status,
+        capabilities_used: data.capabilities_used || [],
         citations: data.citations || [],
         tool_executions: data.tool_executions || [],
         blocked_actions: data.blocked_actions || [],
@@ -610,7 +625,7 @@
   document.querySelectorAll(".preset-btn").forEach((btn) => {
     btn.addEventListener("click", () => {
       const presetPrompt = btn.dataset.prompt;
-      const presetMode = btn.dataset.mode || "auto";
+      const presetMode = btn.dataset.mode || "unified";
       setMode(presetMode);
       sendPrompt(presetPrompt, presetMode);
     });
@@ -678,7 +693,7 @@
       if (child !== heroSection) child.remove();
     });
     heroSection.style.display = "flex";
-    setMode("auto");
+    setMode("unified");
     promptInput.focus();
   });
 

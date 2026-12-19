@@ -14,9 +14,64 @@ import re
 import tempfile
 import threading
 import time
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional, Sequence, Tuple
 import urllib.parse
 import urllib.request
+
+MACRO_KEYS: Tuple[str, ...] = ("calories", "protein", "fats", "carbs", "sugars", "salt")
+MACRO_DECIMALS: Dict[str, int] = {
+    "calories": 1,
+    "protein": 2,
+    "fats": 2,
+    "carbs": 2,
+    "sugars": 2,
+    "salt": 3,
+}
+
+
+def empty_daily_totals() -> Dict[str, float]:
+    """Return a zeroed daily macronutrient totals dictionary."""
+    return {key: 0.0 for key in MACRO_KEYS}
+
+
+def compute_macro_totals(
+    entries: Sequence[Dict[str, Any]],
+    *,
+    nested_key: Optional[str] = None,
+    decimals: Optional[int] = None,
+) -> Dict[str, float]:
+    """Sum macronutrient values across meals or items with consistent rounding."""
+    totals = empty_daily_totals()
+    for entry in entries:
+        src = entry.get(nested_key, {}) if nested_key else entry
+        for key in MACRO_KEYS:
+            totals[key] += float(src.get(key) or 0.0)
+    return {
+        key: round(totals[key], decimals if decimals is not None else MACRO_DECIMALS[key])
+        for key in MACRO_KEYS
+    }
+
+
+def find_exact_record(
+    entries: Sequence[Dict[str, Any]],
+    target: str,
+    *,
+    id_key: str,
+    name_key: str = "name",
+) -> Tuple[Optional[Dict[str, Any]], List[Dict[str, Any]]]:
+    """Find an exact ID or unambiguous exact name match. Returns (match, ambiguous_matches)."""
+    cleaned = target.strip()
+    by_id = next((e for e in entries if str(e.get(id_key, "")) == cleaned), None)
+    if by_id is not None:
+        return by_id, []
+    exact_names = [
+        e for e in entries if str(e.get(name_key, "")).strip().lower() == cleaned.lower()
+    ]
+    if len(exact_names) == 1:
+        return exact_names[0], []
+    if len(exact_names) > 1:
+        return None, exact_names
+    return None, []
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 DATA_DIR = PROJECT_ROOT / "data"
@@ -65,14 +120,7 @@ def read_daily_log(date_str: str) -> Dict[str, Any]:
         return {
             "date": date_str,
             "meals": [],
-            "daily_totals": {
-                "calories": 0.0,
-                "protein": 0.0,
-                "fats": 0.0,
-                "carbs": 0.0,
-                "sugars": 0.0,
-                "salt": 0.0,
-            },
+            "daily_totals": empty_daily_totals(),
             "status": "new_day",
         }
 
@@ -308,15 +356,7 @@ def log_meal_entry(
         }
 
         meals.append(new_meal)
-
-        totals = {
-            "calories": round(sum(m.get("calories", 0.0) for m in meals), 1),
-            "protein": round(sum(m.get("protein", 0.0) for m in meals), 2),
-            "fats": round(sum(m.get("fats", 0.0) for m in meals), 2),
-            "carbs": round(sum(m.get("carbs", 0.0) for m in meals), 2),
-            "sugars": round(sum(m.get("sugars", 0.0) for m in meals), 2),
-            "salt": round(sum(m.get("salt", 0.0) for m in meals), 3),
-        }
+        totals = compute_macro_totals(meals)
 
         updated_log = {
             "date": date_str,
@@ -346,14 +386,7 @@ def save_daily_log(date_str: str, updated_log: Dict[str, Any]) -> Dict[str, Any]
             if not meal.get("meal_id"):
                 meal["meal_id"] = f"meal_legacy_{idx + 1:02d}"
 
-        recomputed_totals = {
-            "calories": round(sum(float(m.get("calories", 0.0)) for m in meals), 1),
-            "protein": round(sum(float(m.get("protein", 0.0)) for m in meals), 2),
-            "fats": round(sum(float(m.get("fats", 0.0)) for m in meals), 2),
-            "carbs": round(sum(float(m.get("carbs", 0.0)) for m in meals), 2),
-            "sugars": round(sum(float(m.get("sugars", 0.0)) for m in meals), 2),
-            "salt": round(sum(float(m.get("salt", 0.0)) for m in meals), 3),
-        }
+        recomputed_totals = compute_macro_totals(meals)
         payload = {
             "date": date_str,
             "daily_totals": recomputed_totals,
@@ -387,22 +420,16 @@ def delete_meal_entry(date_str: str, meal_id: str) -> Dict[str, Any]:
 
         meals = data.get("meals", [])
         target = meal_id.strip()
-        matching_meal = next((m for m in meals if m.get("meal_id") == target), None)
-        if not matching_meal:
-            exact_name_matches = [
-                m for m in meals if m.get("name", "").strip().lower() == target.lower()
-            ]
-            if len(exact_name_matches) == 1:
-                matching_meal = exact_name_matches[0]
-            elif len(exact_name_matches) > 1:
-                return {
-                    "status": "ambiguous",
-                    "message": (
-                        f"Multiple meals match exact name '{target}'. "
-                        "Specify the unique meal_id instead."
-                    ),
-                    "matching_meal_ids": [m.get("meal_id") for m in exact_name_matches],
-                }
+        matching_meal, ambiguous = find_exact_record(meals, target, id_key="meal_id")
+        if ambiguous:
+            return {
+                "status": "ambiguous",
+                "message": (
+                    f"Multiple meals match exact name '{target}'. "
+                    "Specify the unique meal_id instead."
+                ),
+                "matching_meal_ids": [m.get("meal_id") for m in ambiguous],
+            }
 
         if not matching_meal:
             return {
@@ -411,15 +438,7 @@ def delete_meal_entry(date_str: str, meal_id: str) -> Dict[str, Any]:
             }
 
         meals.remove(matching_meal)
-
-        totals = {
-            "calories": round(sum(m.get("calories", 0.0) for m in meals), 1),
-            "protein": round(sum(m.get("protein", 0.0) for m in meals), 2),
-            "fats": round(sum(m.get("fats", 0.0) for m in meals), 2),
-            "carbs": round(sum(m.get("carbs", 0.0) for m in meals), 2),
-            "sugars": round(sum(m.get("sugars", 0.0) for m in meals), 2),
-            "salt": round(sum(m.get("salt", 0.0) for m in meals), 3),
-        }
+        totals = compute_macro_totals(meals)
 
         data["meals"] = meals
         data["daily_totals"] = totals
@@ -450,22 +469,16 @@ def delete_cached_food(food_id_or_name: str) -> Dict[str, Any]:
             db: List[Dict[str, Any]] = json.load(f)
 
         target = food_id_or_name.strip()
-        matching_item = next((it for it in db if str(it.get("id", "")) == target), None)
-        if not matching_item:
-            exact_name_matches = [
-                it for it in db if str(it.get("name", "")).strip().lower() == target.lower()
-            ]
-            if len(exact_name_matches) == 1:
-                matching_item = exact_name_matches[0]
-            elif len(exact_name_matches) > 1:
-                return {
-                    "status": "ambiguous",
-                    "message": (
-                        f"Multiple cached products match exact name '{target}'. "
-                        "Specify the unique product id instead."
-                    ),
-                    "matching_ids": [it.get("id") for it in exact_name_matches],
-                }
+        matching_item, ambiguous = find_exact_record(db, target, id_key="id")
+        if ambiguous:
+            return {
+                "status": "ambiguous",
+                "message": (
+                    f"Multiple cached products match exact name '{target}'. "
+                    "Specify the unique product id instead."
+                ),
+                "matching_ids": [it.get("id") for it in ambiguous],
+            }
 
         if not matching_item:
             return {
@@ -496,14 +509,7 @@ def clear_daily_log(date_str: str) -> Dict[str, Any]:
         empty_log = {
             "date": date_str,
             "meals": [],
-            "daily_totals": {
-                "calories": 0.0,
-                "protein": 0.0,
-                "fats": 0.0,
-                "carbs": 0.0,
-                "sugars": 0.0,
-                "salt": 0.0,
-            },
+            "daily_totals": empty_daily_totals(),
         }
 
         _atomic_write_json(filepath, empty_log)

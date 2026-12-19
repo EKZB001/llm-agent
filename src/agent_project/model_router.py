@@ -6,8 +6,6 @@ import os
 import time
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
-from openai import OpenAI
-
 CURATED_MODELS: List[Dict[str, str]] = [
     {
         "id": "gemini-3.5-flash-lite",
@@ -193,7 +191,9 @@ def discover_available_models(
 
     if effective_key and effective_key != "mock-key":
         try:
-            client = OpenAI(api_key=effective_key, base_url=effective_url, timeout=3.0)
+            from agent_project.config import get_openai_client
+
+            client = get_openai_client(api_key=effective_key, base_url=effective_url, timeout=3.0)
             listed = client.models.list()
             for item in getattr(listed, "data", []) or []:
                 mid = str(getattr(item, "id", "") or "").replace("models/", "")

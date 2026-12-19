@@ -13,7 +13,9 @@ from starlette.datastructures import UploadFile
 from agent_project.fitness_mcp_server import get_daily_workouts, log_workout as mcp_log_workout
 from agent_project.tools import (
     clear_daily_log,
+    compute_macro_totals,
     delete_meal_entry,
+    find_exact_record,
     log_meal_entry,
     lookup_local_food,
     read_daily_log,
@@ -156,27 +158,12 @@ def extract_meal_info(meal: Dict[str, Any]) -> Dict[str, Any]:
     meal_name = str(meal.get("name") or meal.get("meal_name") or "Unnamed Meal")
     mt = meal.get("meal_totals")
     if isinstance(mt, dict) and mt:
-        totals = {
-            "calories": round(float(mt.get("calories", 0.0)), 1),
-            "protein": round(float(mt.get("protein", 0.0)), 1),
-            "fats": round(float(mt.get("fats", 0.0)), 1),
-            "carbs": round(float(mt.get("carbs", 0.0)), 1),
-        }
+        totals = compute_macro_totals([mt], decimals=1)
     elif any(k in meal for k in ("calories", "protein", "fats", "carbs")):
-        totals = {
-            "calories": round(float(meal.get("calories", 0.0)), 1),
-            "protein": round(float(meal.get("protein", 0.0)), 1),
-            "fats": round(float(meal.get("fats", 0.0)), 1),
-            "carbs": round(float(meal.get("carbs", 0.0)), 1),
-        }
+        totals = compute_macro_totals([meal], decimals=1)
     else:
-        items = meal.get("items") or []
-        totals = {
-            "calories": round(sum(float(i.get("calories", 0.0)) for i in items), 1),
-            "protein": round(sum(float(i.get("protein", 0.0)) for i in items), 1),
-            "fats": round(sum(float(i.get("fats", 0.0)) for i in items), 1),
-            "carbs": round(sum(float(i.get("carbs", 0.0)) for i in items), 1),
-        }
+        totals = compute_macro_totals(meal.get("items") or [], decimals=1)
+    totals = {k: totals[k] for k in ("calories", "protein", "fats", "carbs")}
 
     return {
         "meal_id": str(meal.get("meal_id") or ""),
@@ -362,13 +349,7 @@ def build_confirmation_details(
     if action == "delete_cached_food":
         target = str(args.get("food_id_or_name") or "").strip()
         all_items = lookup_local_food("")
-        match = next((it for it in all_items if str(it.get("id", "")) == target), None)
-        if not match:
-            exact_matches = [
-                it for it in all_items if str(it.get("name", "")).strip().lower() == target.lower()
-            ]
-            if len(exact_matches) == 1:
-                match = exact_matches[0]
+        match, _ = find_exact_record(all_items, target, id_key="id")
         if match:
             human_desc = (
                 f"Delete cached food '{match.get('name')}' ({match.get('id')}) "

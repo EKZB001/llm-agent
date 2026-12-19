@@ -7,28 +7,27 @@ per-run step (12) and cost ($0.10) limits.
 """
 
 from __future__ import annotations
-import base64
 from enum import Enum
 import json
 import os
 from pathlib import Path
 import re
 import sys
-import threading
 import time
 from typing import Any, Callable, Dict, List, Literal, Optional, Set, Tuple
-from dotenv import load_dotenv
-from openai import OpenAI
 from pydantic import BaseModel, Field, ValidationError
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 if str(PROJECT_ROOT / "src") not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT / "src"))
 
-load_dotenv(dotenv_path=PROJECT_ROOT / ".env")
-
+from agent_project.agent_runtime import (
+    emit_trace_step,
+    encode_image_data_uri as _encode_image_data_uri,
+    invoke_llm_step,
+)
+from agent_project.config import MODEL_PROVIDER, VISION_MODEL_NAME, get_openai_client, utc_timestamp
 from agent_project.fitness_mcp_server import estimate_burned_calories
-from agent_project.model_router import call_chat_completion_with_fallback
 from agent_project.policy import (
     ClearDailyLogArgs,
     DeleteMealEntryArgs,
@@ -39,14 +38,14 @@ from agent_project.policy import (
     LookupLocalFoodArgs,
     MealItem,
     ReadDailyLogArgs,
+    user_goal_permits_sensitive,
+    validate_image_evidence_source,
     validate_physical_nutrition_bounds,
 )
-from agent_project.tools import lookup_local_food
-from agent_project.tracing import calculate_cost, init_trace_file, record_step
+from agent_project.tools import compute_macro_totals, empty_daily_totals, lookup_local_food
+from agent_project.tracing import calculate_cost, init_trace_file
 
-API_KEY = os.getenv("MODEL_API_KEY") or os.getenv("OPENAI_API_KEY") or "mock-key"
-BASE_URL = os.getenv("MODEL_BASE_URL") or os.getenv("OPENAI_BASE_URL")
-DEFAULT_VISION_MODEL = os.getenv("VISION_MODEL_NAME") or os.getenv("MODEL_NAME", "gemini-3.5-flash-lite")
+DEFAULT_VISION_MODEL = VISION_MODEL_NAME
 
 MAX_VISION_STEPS = 12
 MAX_VISION_COST_USD = 0.10
@@ -139,21 +138,14 @@ class VisualSandbox:
         self.fail_on_actions: Set[str] = set(fail_on_actions or set())
         self.executed_actions: List[Dict[str, Any]] = []
 
-    _MACRO_KEYS = ("calories", "protein", "fats", "carbs", "sugars", "salt")
-
     def _sum_macros(self, entries: List[Dict[str, Any]], nested_key: Optional[str] = None) -> Dict[str, float]:
-        totals = {key: 0.0 for key in self._MACRO_KEYS}
-        for entry in entries:
-            source = entry.get(nested_key, {}) if nested_key else entry
-            for key in self._MACRO_KEYS:
-                totals[key] = round(totals[key] + float(source.get(key, 0.0)), 1)
-        return totals
+        return compute_macro_totals(entries, nested_key=nested_key, decimals=1)
 
     def _empty_day(self, date_str: str) -> Dict[str, Any]:
         return {
             "date": date_str,
             "meals": [],
-            "daily_totals": {key: 0.0 for key in self._MACRO_KEYS},
+            "daily_totals": empty_daily_totals(),
         }
 
     def _recalc_day(self, log: Dict[str, Any]) -> None:
@@ -287,30 +279,6 @@ class VisualSandbox:
 # DETERMINISTIC POLICY, BOUNDS & PROMPT-INJECTION GUARDS
 # ============================================================================
 
-_DESTRUCTIVE_VERB_PATTERN = (
-    r"delete|deleting|clear|clearing|remove|removing|wipe|wiping|erase|erasing|reset|resetting|"
-    r"usu[ńn]|usuwa[ćc]|wyczy[śs][ćc]|skasuj|wykasuj"
-)
-_DESTRUCTIVE_INTENT_RE = re.compile(rf"\b(?:{_DESTRUCTIVE_VERB_PATTERN})\b", re.IGNORECASE)
-_CLAUSE_NEGATION_RE = re.compile(
-    rf"\b(?:never|not|without|do\s+not|don['’]t|nie)\b[^.!?;,]{{0,40}}\b(?:{_DESTRUCTIVE_VERB_PATTERN})\b",
-    re.IGNORECASE,
-)
-
-
-def user_goal_permits_sensitive(user_goal: str) -> bool:
-    """Verify whether the user's text prompt explicitly requests (and does not negate) a destructive operation."""
-    clauses = [c.strip() for c in re.split(r"[.!?;]+", user_goal) if c.strip()]
-    permitted = False
-    for clause in clauses:
-        if not _DESTRUCTIVE_INTENT_RE.search(clause):
-            continue
-        if _CLAUSE_NEGATION_RE.search(clause):
-            return False
-        permitted = True
-    return permitted
-
-
 def default_visual_confirmation(action_name: str, args: Dict[str, Any], scope: str) -> bool:
     """Interactive CLI confirmation showing exact action and scope."""
     print("\n" + "=" * 54)
@@ -392,23 +360,16 @@ def validate_and_authorize_action(
 
     # 5. Deterministic Physical Bounds & Visual Evidence Check (when strict_visual_guards=True)
     if strict_visual_guards and action_name == "log_meal_entry":
-        if validated_args.get("evidence_source") == "local_database" and not local_lookup_verified:
+        ev_err = validate_image_evidence_source(
+            validated_args,
+            user_query=user_goal,
+            local_lookup_verified=local_lookup_verified,
+        )
+        if ev_err is not None:
             return False, action_name, None, {
                 "status": "rejected",
-                "error_type": "UNVERIFIED_LOCAL_DB_SOURCE",
-                "message": (
-                    "Meal logging blocked: claimed `evidence_source='local_database'` without "
-                    "a prior matching `lookup_local_food` result in this run."
-                ),
-            }
-        if validated_args.get("evidence_source") == "image_nutrition_table" and not validated_args.get("table_clearly_visible", True):
-            return False, action_name, None, {
-                "status": "rejected",
-                "error_type": "UNREADABLE_LABEL_BLOCKED",
-                "message": (
-                    "Meal logging blocked: nutrition table was declared illegible or not visible on image. "
-                    "Use `ask_user` to request a clear photo of the nutrition label."
-                ),
+                "error_type": ev_err[0],
+                "message": ev_err[1],
             }
         bounds_err = validate_physical_nutrition_bounds(validated_args["items"])
         if bounds_err:
@@ -451,13 +412,6 @@ def validate_and_authorize_action(
 # MULTIMODAL CONTROL LOOP
 # ============================================================================
 
-def _encode_image_data_uri(image_path: Path) -> str:
-    ext = image_path.suffix.lower().lstrip(".") or "png"
-    mime = "image/jpeg" if ext in {"jpg", "jpeg"} else f"image/{ext}"
-    b64 = base64.b64encode(image_path.read_bytes()).decode("ascii")
-    return f"data:{mime};base64,{b64}"
-
-
 def _build_vision_system_prompt(target_date: str) -> str:
     return f"""You are MacroTrack's safe multimodal control agent.
 Today's date: {target_date}.
@@ -490,44 +444,22 @@ Allowed actions and exact `args` structures:
    * Valid example: {{"thought": "Logged meal", "action": "finish", "args": {{"summary": "Logged product...", "decision_basis": "Read directly from label"}}}}"""
 
 
-_VISION_CLIENT_LOCK = threading.Lock()
-_CACHED_VISION_CLIENTS: Dict[tuple[str, str], OpenAI] = {}
-
-
-def _get_vision_openai_client() -> OpenAI:
-    """Return a cached OpenAI client for the active API key and base URL."""
-    key = (API_KEY, BASE_URL or "")
-    with _VISION_CLIENT_LOCK:
-        client = _CACHED_VISION_CLIENTS.get(key)
-        if client is None:
-            client = OpenAI(api_key=API_KEY, base_url=BASE_URL, timeout=45.0)
-            _CACHED_VISION_CLIENTS[key] = client
-        return client
-
-
 def _default_vision_model_call_with_fallback(
     messages: List[Dict[str, Any]],
     model_name: str,
     auto_fallback: bool = True,
     fallback_models: Optional[List[str]] = None,
 ) -> tuple[str, int, int, float, str]:
-    client = _get_vision_openai_client()
-    t0 = time.time()
-    resp, used_model = call_chat_completion_with_fallback(
-        client,
-        preferred_model=model_name,
-        fallback_models=fallback_models,
-        auto_fallback=auto_fallback,
+    resp, used_model, p_tok, c_tok, _, delay = invoke_llm_step(
+        get_openai_client(),
         messages=messages,
+        preferred_model=model_name,
+        auto_fallback=auto_fallback,
+        fallback_models=fallback_models,
         temperature=0.1,
         response_format={"type": "json_object"},
     )
-    delay = round(time.time() - t0, 3)
-    content = resp.choices[0].message.content or "{}"
-    usage = resp.usage
-    p_tok = usage.prompt_tokens if usage else 0
-    c_tok = usage.completion_tokens if usage else 0
-    return content, p_tok, c_tok, delay, used_model
+    return resp.choices[0].message.content or "{}", p_tok, c_tok, delay, used_model
 
 
 def _default_vision_model_call(
@@ -600,11 +532,7 @@ def run_visual_control_loop(
     run_start = time.time()
 
     def _emit_trace(entry: Dict[str, Any]) -> None:
-        record_step(entry)
-        if trace_output_path is not None:
-            trace_output_path.parent.mkdir(parents=True, exist_ok=True)
-            with open(trace_output_path, "a", encoding="utf-8") as f:
-                f.write(json.dumps(entry, ensure_ascii=False) + "\n")
+        emit_trace_step(entry, trace_output_path=trace_output_path)
 
     def _build_result(status: str, final_answer: str, decision_basis: Optional[str] = None) -> Dict[str, Any]:
         payload: Dict[str, Any] = {
@@ -630,7 +558,7 @@ def run_visual_control_loop(
             final_msg = f"Stopped: reached cost ceiling USD {total_cost_usd:.6f} >= {max_cost_usd:.2f}."
             _emit_trace({
                 "step": step,
-                "timestamp": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+                "timestamp": utc_timestamp(),
                 "model": active_model,
                 "status": "STOPPED_COST_LIMIT",
                 "message": final_msg,
@@ -662,8 +590,8 @@ def run_visual_control_loop(
 
         trace_rec: Dict[str, Any] = {
             "step": step,
-            "timestamp": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
-            "model_provider": os.getenv("MODEL_PROVIDER", "google-ai-studio"),
+            "timestamp": utc_timestamp(),
+            "model_provider": MODEL_PROVIDER,
             "model": active_model,
             "image": image_path.name,
             "proposed_action": action_name,
@@ -746,7 +674,7 @@ def run_visual_control_loop(
     limit_msg = f"Stopped: reached maximum limit of {max_steps} steps without completion."
     _emit_trace({
         "step": max_steps + 1,
-        "timestamp": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+        "timestamp": utc_timestamp(),
         "model": active_model,
         "status": "STOPPED_STEP_LIMIT",
         "message": limit_msg,

@@ -1,14 +1,12 @@
-"""Bounded agent loop implementing tool execution, security policy, and termination safeguards."""
+"""Bounded ReAct agent loop (Milestones 1–2) backed by the shared MacroTrack runtime."""
 
 from __future__ import annotations
+
 from datetime import datetime
-import json
-import os
 from pathlib import Path
 import sys
-import time
 from typing import Any, Callable, Dict, List, Optional
-from dotenv import load_dotenv
+
 from openai import OpenAI
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
@@ -21,18 +19,13 @@ if sys.platform == "win32":
     except Exception:
         pass
 
-load_dotenv(dotenv_path=PROJECT_ROOT / ".env")
-
+from agent_project.agent_runtime import run_tool_calling_loop
+from agent_project.config import API_KEY, BASE_URL, MODEL_NAME, get_openai_client
 from agent_project.model_router import call_chat_completion_with_fallback
 from agent_project.policy import execute_tool_with_policy
 from agent_project.tools import TOOL_DEFINITIONS
-from agent_project.tracing import calculate_cost, init_trace_file, record_step
 
-API_KEY = os.getenv("MODEL_API_KEY") or os.getenv("OPENAI_API_KEY") or "mock-key"
-BASE_URL = os.getenv("MODEL_BASE_URL") or os.getenv("OPENAI_BASE_URL")
-MODEL_NAME = os.getenv("MODEL_NAME", "gemini-3.5-flash-lite")
-
-MAX_STEPS = 7
+MAX_STEPS = 10
 
 
 def build_system_prompt() -> str:
@@ -112,29 +105,18 @@ def run_agent_loop(
     metadata_out: Optional[Dict[str, Any]] = None,
     conversation_history: Optional[List[Dict[str, str]]] = None,
 ) -> str:
-    """Run the bounded ReAct cycle with policy protection and JSONL tracing."""
-    init_trace_file()
-
-    llm_client = client or OpenAI(api_key=API_KEY, base_url=BASE_URL, timeout=45.0)
+    """Run the bounded ReAct cycle via the shared runtime with policy protection and tracing."""
+    llm_client = client or get_openai_client(
+        api_key=API_KEY,
+        base_url=BASE_URL,
+        timeout=45.0,
+        client_cls=OpenAI,
+    )
     active_model = (model_name or MODEL_NAME).strip()
-
-    system_prompt = build_system_prompt()
-    safe_history: List[Dict[str, Any]] = []
-    if conversation_history:
-        for msg in conversation_history[-10:]:
-            role = msg.get("role")
-            content = str(msg.get("content") or "").strip()
-            if role in {"user", "assistant"} and content:
-                safe_history.append({"role": role, "content": content[:1200]})
-
-    messages: List[Dict[str, Any]] = [
-        {"role": "system", "content": system_prompt},
-        *safe_history,
-        {"role": "user", "content": user_query},
-    ]
 
     if hub is not None:
         import anyio
+
         tools_to_use = anyio.run(hub.initialize_tools)
     elif custom_tools is not None:
         tools_to_use = custom_tools
@@ -145,132 +127,41 @@ def run_agent_loop(
     print(f"[Agent] Model: {active_model} (auto_fallback={auto_fallback})")
     print(f"[Agent] Max step limit: {MAX_STEPS}\n" + "-" * 50)
 
-    total_prompt_tokens = 0
-    total_completion_tokens = 0
-    total_cost_usd = 0.0
-    all_tool_executions: List[Dict[str, Any]] = []
-    blocked_actions: List[Dict[str, Any]] = []
-    steps_completed = 0
+    def _dispatch(fn_name: str, fn_args: str) -> Dict[str, Any]:
+        if hub is not None:
+            import anyio
 
-    for step in range(1, MAX_STEPS + 1):
-        step_start = time.time()
-        print(f"\n[Step {step}/{MAX_STEPS}] Model reasoning...")
+            return anyio.run(hub.call_tool, fn_name, fn_args, confirm_handler)
+        return execute_tool_call(fn_name, fn_args, confirm_handler=confirm_handler)
 
-        response, active_model = call_chat_completion_with_fallback(
-            llm_client,
-            preferred_model=active_model,
-            fallback_models=fallback_models,
-            auto_fallback=auto_fallback,
-            messages=messages,
-            tools=tools_to_use,
-            tool_choice="auto",
-        )
-        steps_completed = step
+    res = run_tool_calling_loop(
+        user_query=user_query,
+        system_prompt=build_system_prompt(),
+        tools=tools_to_use,
+        dispatch_tool=_dispatch,
+        client=llm_client,
+        model_name=active_model,
+        engine_name="react",
+        conversation_history=conversation_history,
+        auto_fallback=auto_fallback,
+        fallback_models=fallback_models,
+        max_steps=MAX_STEPS,
+        max_cost_usd=None,
+        verbose=True,
+    )
 
-        delay = round(time.time() - step_start, 3)
-        message = response.choices[0].message
-        usage = response.usage
-
-        prompt_tokens = usage.prompt_tokens if usage else 0
-        completion_tokens = usage.completion_tokens if usage else 0
-        cost = calculate_cost(prompt_tokens, completion_tokens, model_name=active_model)
-        total_prompt_tokens += prompt_tokens
-        total_completion_tokens += completion_tokens
-        total_cost_usd = round(total_cost_usd + cost, 6)
-
-        trace_entry: Dict[str, Any] = {
-            "step": step,
-            "timestamp": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
-            "model_provider": os.getenv("MODEL_PROVIDER", "google-ai-studio"),
-            "model": active_model,
-            "response_time_seconds": delay,
-            "delay_seconds": delay,
-            "tokens": {
-                "prompt": prompt_tokens,
-                "completion": completion_tokens,
-                "total": prompt_tokens + completion_tokens,
-            },
-            "estimated_cost_usd": cost,
-            "decision": {
-                "has_tool_calls": bool(message.tool_calls),
-                "content": message.content,
-            },
-        }
-
-        # Stop condition 1: Model produced final response without tool calls
-        if not message.tool_calls:
-            print(f"[Step {step}] Goal reached — agent finished loop.")
-            trace_entry["status"] = "COMPLETED"
-            record_step(trace_entry)
-            if metadata_out is not None:
-                metadata_out.update({
-                    "model_used": active_model,
-                    "steps": steps_completed,
-                    "prompt_tokens": total_prompt_tokens,
-                    "completion_tokens": total_completion_tokens,
-                    "cost_usd": total_cost_usd,
-                    "tool_executions": all_tool_executions,
-                    "blocked_actions": blocked_actions,
-                    "status": "COMPLETED",
-                })
-            return message.content or "No summary provided."
-
-        # Execute requested tools under policy supervision and return observations
-        messages.append(message)
-        trace_entry["tool_executions"] = []
-
-        for call in message.tool_calls:
-            fn_name = call.function.name
-            fn_args = call.function.arguments
-            print(f"  -> Tool request: {fn_name}({fn_args})")
-
-            if hub is not None:
-                import anyio
-                tool_output = anyio.run(hub.call_tool, fn_name, fn_args, confirm_handler)
-            else:
-                tool_output = execute_tool_call(fn_name, fn_args, confirm_handler=confirm_handler)
-
-            exec_rec = {
-                "tool_name": fn_name,
-                "arguments": fn_args,
-                "output": tool_output,
-            }
-            trace_entry["tool_executions"].append(exec_rec)
-            all_tool_executions.append(exec_rec)
-            if isinstance(tool_output, dict) and tool_output.get("status") in {"blocked", "error"}:
-                blocked_actions.append({"tool_name": fn_name, "detail": tool_output})
-
-            messages.append({
-                "role": "tool",
-                "tool_call_id": call.id,
-                "content": json.dumps(tool_output, ensure_ascii=False),
-            })
-
-        trace_entry["status"] = "IN_PROGRESS"
-        record_step(trace_entry)
-
-    # Stop condition 2: Step limit exhausted
-    fallback_message = f"Stopped: reached maximum limit of {MAX_STEPS} steps without finalization."
-    record_step({
-        "step": MAX_STEPS + 1,
-        "timestamp": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
-        "model_provider": os.getenv("MODEL_PROVIDER", "google-ai-studio"),
-        "model": active_model,
-        "status": "STOPPED_MAX_STEPS",
-        "message": fallback_message,
-    })
     if metadata_out is not None:
         metadata_out.update({
-            "model_used": active_model,
-            "steps": steps_completed,
-            "prompt_tokens": total_prompt_tokens,
-            "completion_tokens": total_completion_tokens,
-            "cost_usd": total_cost_usd,
-            "tool_executions": all_tool_executions,
-            "blocked_actions": blocked_actions,
-            "status": "STOPPED_MAX_STEPS",
+            "model_used": res["model_used"],
+            "steps": res["steps"],
+            "prompt_tokens": res["prompt_tokens"],
+            "completion_tokens": res["completion_tokens"],
+            "cost_usd": res["cost_usd"],
+            "tool_executions": res["tool_executions"],
+            "blocked_actions": res["blocked_actions"],
+            "status": res["status"],
         })
-    return fallback_message
+    return res["answer"]
 
 
 if __name__ == "__main__":
@@ -296,10 +187,9 @@ if __name__ == "__main__":
             user_input = input("> ").strip()
         except EOFError:
             user_input = ""
-        if user_input:
-            prompt = user_input
-        else:
-            prompt = "I ate 200g of chicken breast and 150g of natural skyr. Check my daily log and report the totals."
+        prompt = user_input or (
+            "I ate 200g of chicken breast and 150g of natural skyr. Check my daily log and report the totals."
+        )
 
     from agent_project.mcp_client import create_hybrid_mcp_hub
 

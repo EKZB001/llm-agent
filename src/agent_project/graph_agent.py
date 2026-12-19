@@ -12,31 +12,23 @@ import operator
 import os
 from pathlib import Path
 import sys
-import threading
 import time
 from typing import Any, Callable, Dict, List, Literal, Optional, TypedDict
 from typing_extensions import Annotated
 
-from dotenv import load_dotenv
 from langgraph.graph import END, START, StateGraph
-from openai import OpenAI
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 if str(PROJECT_ROOT / "src") not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT / "src"))
 
-load_dotenv(dotenv_path=PROJECT_ROOT / ".env")
-
-from agent_project.citations import verify_answer_citations
+from agent_project.agent_runtime import emit_trace_step, invoke_llm_step
+from agent_project.citations import format_rag_chunks, format_tool_observations, verify_answer_citations
+from agent_project.config import MODEL_NAME, MODEL_PROVIDER, get_openai_client, utc_timestamp
 from agent_project.fitness_mcp_server import estimate_burned_calories, get_daily_workouts
-from agent_project.model_router import call_chat_completion_with_fallback
 from agent_project.policy import execute_tool_with_policy
 from agent_project.rag_index import LocalRAGIndex, build_or_load_index
-from agent_project.tracing import calculate_cost, init_trace_file, record_step
-
-API_KEY = os.getenv("MODEL_API_KEY") or os.getenv("OPENAI_API_KEY") or "mock-key"
-BASE_URL = os.getenv("MODEL_BASE_URL") or os.getenv("OPENAI_BASE_URL")
-MODEL_NAME = os.getenv("MODEL_NAME", "gemini-3.5-flash-lite")
+from agent_project.tracing import calculate_cost, init_trace_file
 
 MAX_SEARCHES = 3
 MAX_TOOL_CALLS = 2
@@ -90,21 +82,6 @@ DecisionCallback = Callable[[GraphAgentState], Dict[str, Any]]
 AnswerCallback = Callable[[GraphAgentState, bool], Dict[str, Any]]
 
 
-_CLIENT_LOCK = threading.Lock()
-_CACHED_CLIENTS: Dict[tuple[str, str], OpenAI] = {}
-
-
-def _get_openai_client() -> OpenAI:
-    """Return a cached OpenAI client for the active API key and base URL."""
-    key = (API_KEY, BASE_URL or "")
-    with _CLIENT_LOCK:
-        client = _CACHED_CLIENTS.get(key)
-        if client is None:
-            client = OpenAI(api_key=API_KEY, base_url=BASE_URL, timeout=45.0)
-            _CACHED_CLIENTS[key] = client
-        return client
-
-
 def _call_openai_json_or_text(
     messages: List[Dict[str, str]],
     expect_json: bool = False,
@@ -112,58 +89,28 @@ def _call_openai_json_or_text(
     auto_fallback: bool = True,
     fallback_models: Optional[List[str]] = None,
 ) -> tuple[str, int, int, str]:
-    """Call the configured LLM endpoint with retry and automatic model fallback."""
-    client = _get_openai_client()
-    kwargs: Dict[str, Any] = {
-        "messages": messages,
-        "temperature": 0.1,
-    }
+    """Call the configured LLM endpoint via the shared runtime helper."""
+    client = get_openai_client()
+    extra_kwargs: Dict[str, Any] = {"temperature": 0.1}
     if expect_json:
-        kwargs["response_format"] = {"type": "json_object"}
+        extra_kwargs["response_format"] = {"type": "json_object"}
 
-    resp, used_model = call_chat_completion_with_fallback(
+    resp, used_model, p_tok, c_tok, _, _ = invoke_llm_step(
         client,
+        messages=messages,
         preferred_model=model_name or MODEL_NAME,
-        fallback_models=fallback_models,
         auto_fallback=auto_fallback,
-        **kwargs,
+        fallback_models=fallback_models,
+        **extra_kwargs,
     )
-    content = resp.choices[0].message.content or ""
-    usage = resp.usage
-    p_tok = usage.prompt_tokens if usage else 0
-    c_tok = usage.completion_tokens if usage else 0
-    return content, p_tok, c_tok, used_model
-
-
-def _format_chunks_for_prompt(chunks: List[Dict[str, Any]]) -> str:
-    if not chunks:
-        return "(No document fragments retrieved)"
-    lines: List[str] = []
-    for c in chunks:
-        lines.append(
-            f"- ID: [{c['chunk_id']}] | Source: {c['source']} | Section: {c.get('section', '')} | Similarity: {c.get('score', 0.0)}\n"
-            f"  Content: {c['text']}"
-        )
-    return "\n".join(lines)
-
-
-def _format_tools_for_prompt(tool_obs: List[Dict[str, Any]]) -> str:
-    if not tool_obs:
-        return "(No domain tool observations)"
-    lines: List[str] = []
-    for obs in tool_obs:
-        lines.append(
-            f"- Tool [tool:{obs['tool_name']}] | Status: {obs.get('status')}\n"
-            f"  Result: {json.dumps(obs.get('result'), ensure_ascii=False)}"
-        )
-    return "\n".join(lines)
+    return resp.choices[0].message.content or "", p_tok, c_tok, used_model
 
 
 def default_llm_decider(state: GraphAgentState) -> Dict[str, Any]:
     """Use LLM to evaluate retrieved evidence and decide the next graph transition."""
     today = state.get("target_date") or datetime.now().strftime("%d-%m-%Y")
-    chunks_str = _format_chunks_for_prompt(state.get("retrieved_chunks", []))
-    tools_str = _format_tools_for_prompt(state.get("tool_observations", []))
+    chunks_str = format_rag_chunks(state.get("retrieved_chunks", []))
+    tools_str = format_tool_observations(state.get("tool_observations", []))
     search_count = state.get("search_count", 0)
     max_searches = state.get("max_searches", MAX_SEARCHES)
     tool_count = state.get("tool_calls_count", 0)
@@ -226,8 +173,8 @@ Return ONLY a valid JSON object with these fields:
 
 def default_llm_answerer(state: GraphAgentState, strict_repair: bool = False) -> Dict[str, Any]:
     """Generate a grounded English answer citing strictly retrieved chunk IDs or tool tags."""
-    chunks_str = _format_chunks_for_prompt(state.get("retrieved_chunks", []))
-    tools_str = _format_tools_for_prompt(state.get("tool_observations", []))
+    chunks_str = format_rag_chunks(state.get("retrieved_chunks", []))
+    tools_str = format_tool_observations(state.get("tool_observations", []))
 
     repair_note = ""
     if strict_repair:
@@ -281,7 +228,7 @@ def build_rag_graph(
         hits = index.search(query=query, top_k=top_k)
         trace_rec = {
             "node": "retrieve",
-            "timestamp": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+            "timestamp": utc_timestamp(),
             "query": query,
             "hits_count": len(hits),
             "hits": [
@@ -343,7 +290,7 @@ def build_rag_graph(
 
         trace_rec = {
             "node": "assess_evidence",
-            "timestamp": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+            "timestamp": utc_timestamp(),
             "model": used_model,
             "decision": action,
             "reason": reason,
@@ -381,7 +328,7 @@ def build_rag_graph(
 
         trace_rec = {
             "node": "bounded_search",
-            "timestamp": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+            "timestamp": utc_timestamp(),
             "refined_query": refined,
             "new_hits_count": len(new_hits),
             "new_hits": [
@@ -445,7 +392,7 @@ def build_rag_graph(
 
         trace_rec = {
             "node": "execute_domain_tool",
-            "timestamp": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+            "timestamp": utc_timestamp(),
             "tool_name": tool_name,
             "arguments": tool_args,
             "status": obs_entry["status"],
@@ -465,7 +412,7 @@ def build_rag_graph(
 
         trace_rec = {
             "node": "generate_answer",
-            "timestamp": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+            "timestamp": utc_timestamp(),
             "model": used_model,
             "tokens": {"prompt": p_tok, "completion": c_tok},
             "estimated_cost_usd": calculate_cost(p_tok, c_tok, model_name=used_model),
@@ -488,7 +435,7 @@ def build_rag_graph(
 
         trace_rec = {
             "node": "verify_citations",
-            "timestamp": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+            "timestamp": utc_timestamp(),
             "citation_valid": is_valid,
             "verified_citations": check["verified_citations"],
             "rejected_citations": check["rejected_citations"],
@@ -527,7 +474,7 @@ def build_rag_graph(
             rejected_sources = list(recheck["rejected_citations"])
             trace_rec = {
                 "node": "repair_or_abstain",
-                "timestamp": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+                "timestamp": utc_timestamp(),
                 "model": used_model,
                 "repair_succeeded": bool(recheck["is_valid"]),
                 "verified_citations": recheck["verified_citations"],
@@ -556,7 +503,7 @@ def build_rag_graph(
         )
         trace_rec = {
             "node": "repair_or_abstain",
-            "timestamp": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+            "timestamp": utc_timestamp(),
             "model": used_model,
             "repair_succeeded": False,
             "rejected_citations": rejected_sources,
@@ -584,7 +531,7 @@ def build_rag_graph(
         msg = f"Clarification needed before answering: {question}"
         trace_rec = {
             "node": "ask_clarification",
-            "timestamp": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+            "timestamp": utc_timestamp(),
             "question": question,
         }
         return {
@@ -607,7 +554,7 @@ def build_rag_graph(
         )
         trace_rec = {
             "node": "abstain",
-            "timestamp": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+            "timestamp": utc_timestamp(),
             "missing_evidence": missing,
             "checked_sources": checked_sources,
         }
@@ -735,7 +682,7 @@ def run_rag_graph(
     for idx, step_rec in enumerate(steps, start=1):
         enriched = {
             "step": idx,
-            "model_provider": os.getenv("MODEL_PROVIDER", "google-ai-studio"),
+            "model_provider": MODEL_PROVIDER,
             "model": step_rec.get("model", resolved_model),
             "status": final_state.get("outcome_status", "IN_PROGRESS") if idx == len(steps) else "IN_PROGRESS",
             **step_rec,
@@ -743,11 +690,7 @@ def run_rag_graph(
         if idx == len(steps):
             enriched["total_duration_seconds"] = total_delay
             enriched["verified_citations"] = final_state.get("verified_citations", [])
-        record_step(enriched)
-        if trace_output_path is not None:
-            trace_output_path.parent.mkdir(parents=True, exist_ok=True)
-            with open(trace_output_path, "a", encoding="utf-8") as f:
-                f.write(json.dumps(enriched, ensure_ascii=False) + "\n")
+        emit_trace_step(enriched, trace_output_path=trace_output_path)
 
     return final_state
 
