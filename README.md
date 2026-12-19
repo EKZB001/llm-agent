@@ -1,6 +1,7 @@
 # MacroTrack: Bounded Nutrition & Macro Logger Agent
 
-> **Author:** Eryk Zerbin | **Album Number:** 494651
+> **Author:** Eryk Zerbin | **Album Number:** 494651  
+> **Presentation (Canva):** https://www.canva.com/d/rQ8B9EttEbtN4R0
 
 ## 1. Project Overview
 MacroTrack is an autonomous, bounded CLI and multimodal agent designed to eliminate the friction of manually logging meals, workouts, and sports-nutrition guidance. Instead of clicking through commercial apps, the user provides natural-language meal/exercise descriptions, product photos, or sports-nutrition questions, and the agent autonomously:
