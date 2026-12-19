@@ -64,6 +64,40 @@ def test_model_router_auto_fallback_switches_on_429() -> None:
     assert resp.choices[0].message.content == "Handled by gemini-3.5-flash-lite"
 
 
+def test_model_router_skips_retired_404_model() -> None:
+    """Auto-fallback skips 404 'no longer available' models immediately without retrying."""
+
+    class _Retired404Client:
+        def __init__(self) -> None:
+            self.attempted_models: List[str] = []
+            self.chat = self
+            self.completions = self
+
+        def create(self, **kwargs: Any) -> Any:
+            model = kwargs["model"]
+            self.attempted_models.append(model)
+            if model == "gemini-2.5-flash-lite":
+                err = RuntimeError("Error code: 404 - This model is no longer available to new users.")
+                err.status_code = 404  # type: ignore[attr-defined]
+                raise err
+            return SimpleNamespace(
+                choices=[SimpleNamespace(message=SimpleNamespace(content="OK", tool_calls=None))],
+                usage=SimpleNamespace(prompt_tokens=5, completion_tokens=5),
+            )
+
+    client = _Retired404Client()
+    _, used = call_chat_completion_with_fallback(
+        client,
+        preferred_model="gemini-2.5-flash-lite",
+        fallback_models=["gemini-3.5-flash-lite"],
+        auto_fallback=True,
+        sleep_fn=lambda _s: None,
+        messages=[{"role": "user", "content": "Hi"}],
+    )
+    assert used == "gemini-3.5-flash-lite"
+    assert client.attempted_models == ["gemini-2.5-flash-lite", "gemini-3.5-flash-lite"]
+
+
 def test_model_router_raises_non_quota_errors() -> None:
     """Non-transient 400 errors raise immediately without falling back across models."""
     client = _FallbackMockClient(fatal_error=ValueError("400 Invalid request payload"))
@@ -114,7 +148,9 @@ def test_web_ui_index_models_and_offline_replay(tmp_path: Path) -> None:
 
     js_resp = client.get("/static/app.js")
     assert js_resp.status_code == 200
+    assert js_resp.headers.get("cache-control") == "no-cache"
     assert "sessionId" in js_resp.text
+    assert "evt.phase" in js_resp.text
 
     models_resp = client.get("/api/models")
     assert models_resp.status_code == 200

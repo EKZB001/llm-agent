@@ -95,12 +95,17 @@ def lookup_local_food(query: str) -> List[Dict[str, Any]]:
     return [item for item in db if clean_term in item["name"].lower()]
 
 
+OFF_PAGE_SIZE = 15
+OFF_TIMEOUT_SECONDS = 8
+OFF_FIELDS = "product_name,product_name_en,brands,serving_quantity,nutriments"
+
+
 def query_open_food_facts(product_name: str) -> Dict[str, Any]:
-    """Query Open Food Facts API for up to 5 matching products with macros, sugars, salt, and serving size."""
+    """Query Open Food Facts API for up to 15 matching products with macros, sugars, salt, and serving size."""
     encoded_query = urllib.parse.quote(product_name.strip())
     url = (
         f"https://world.openfoodfacts.org/api/v2/search?"
-        f"search_terms={encoded_query}&page_size=5"
+        f"search_terms={encoded_query}&page_size={OFF_PAGE_SIZE}&fields={OFF_FIELDS}"
     )
 
     req = urllib.request.Request(
@@ -109,7 +114,7 @@ def query_open_food_facts(product_name: str) -> Dict[str, Any]:
     )
 
     try:
-        with urllib.request.urlopen(req, timeout=5) as response:
+        with urllib.request.urlopen(req, timeout=OFF_TIMEOUT_SECONDS) as response:
             data = json.loads(response.read().decode("utf-8"))
 
         products = data.get("products", [])
@@ -119,11 +124,17 @@ def query_open_food_facts(product_name: str) -> Dict[str, Any]:
                 "message": f"Product '{product_name}' was not found in the Open Food Facts database.",
             }
 
+        # Prefer products with explicit calorie data ahead of incomplete entries
+        ranked_products = sorted(
+            products,
+            key=lambda p: 0 if (p.get("nutriments") or {}).get("energy-kcal_100g") is not None else 1,
+        )
+
         candidates: List[Dict[str, Any]] = []
-        for p in products[:5]:
-            nutriments = p.get("nutriments", {})
+        for p in ranked_products[:OFF_PAGE_SIZE]:
+            nutriments = p.get("nutriments") or {}
             raw_name = p.get("product_name") or p.get("product_name_en") or product_name
-            brand = p.get("brands", "").strip()
+            brand = (p.get("brands") or "").strip()
             display_name = f"{brand} - {raw_name}".strip(" -") if brand else raw_name
 
             serving_weight = None

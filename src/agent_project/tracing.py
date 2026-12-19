@@ -17,6 +17,7 @@ OUTPUT_COST_PER_M = 3.75
 MODEL_PRICING_PER_M: Dict[str, tuple[float, float]] = {
     "gemini-3.5-flash-lite": (0.10, 0.40),
     "gemini-2.5-flash-lite": (0.10, 0.40),
+    "gemini-3-flash-preview": (0.30, 2.50),
     "gemini-2.5-flash": (0.30, 2.50),
     "gemini-3.6-flash": (0.75, 3.75),
     "gemini-2.5-pro": (1.25, 10.00),

@@ -302,6 +302,7 @@ def test_vision_bounds_local_db_guard_polish_intent_and_sandbox_workout_error() 
         {"name": "BadSugar", "amount_g": 100, "calories": 200, "protein": 0, "fats": 0, "carbs": 10, "sugars": 30},
         {"name": "BadMass", "amount_g": 50, "calories": 300, "protein": 30, "fats": 10, "carbs": 30},
         {"name": "BadAtwater", "amount_g": 100, "calories": 500, "protein": 1, "fats": 1, "carbs": 5},
+        {"name": "BadAtwaterLow", "amount_g": 100, "calories": 20, "protein": 10, "fats": 40, "carbs": 10},
     ):
         ok, _, _, info = validate_and_authorize_action(
             json.dumps({

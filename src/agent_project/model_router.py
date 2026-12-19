@@ -13,31 +13,19 @@ CURATED_MODELS: List[Dict[str, str]] = [
         "id": "gemini-3.5-flash-lite",
         "label": "Gemini 3.5 Flash-Lite",
         "tier": "Default · High Quota",
-        "description": "Fast daily-driver model with generous free-tier quota.",
+        "description": "Fast daily-driver model with generous free-tier quota and lowest cost.",
     },
     {
-        "id": "gemini-2.5-flash-lite",
-        "label": "Gemini 2.5 Flash-Lite",
-        "tier": "Backup · High Quota",
-        "description": "Separate free-tier quota pool; reliable automatic fallback.",
-    },
-    {
-        "id": "gemini-2.5-flash",
-        "label": "Gemini 2.5 Flash",
-        "tier": "Balanced",
-        "description": "Strong multimodal accuracy for complex nutrition labels.",
+        "id": "gemini-3-flash-preview",
+        "label": "Gemini 3 Flash Preview",
+        "tier": "Backup · Balanced",
+        "description": "Active live fallback model with strong multimodal reasoning.",
     },
     {
         "id": "gemini-3.6-flash",
         "label": "Gemini 3.6 Flash",
-        "tier": "High Intelligence · Slower",
-        "description": "Thinking model with higher reasoning latency and smaller RPD quota; Flash-Lite is faster for tool loops.",
-    },
-    {
-        "id": "gemini-2.5-pro",
-        "label": "Gemini 2.5 Pro",
-        "tier": "Deep Reasoning",
-        "description": "Maximum reasoning precision for difficult queries.",
+        "tier": "Thinking · Slower",
+        "description": "Reasoning model with higher latency and smaller RPD quota; Flash-Lite is faster for tool loops.",
     },
 ]
 
@@ -79,18 +67,31 @@ def is_quota_error(exc: Exception) -> bool:
     return "429" in msg or "resource_exhausted" in msg or "quota" in msg
 
 
+def is_model_unavailable_error(exc: Exception) -> bool:
+    """Detect missing, deprecated, or retired model errors that should fail over immediately."""
+    if getattr(exc, "status_code", None) == 404:
+        return True
+    msg = str(exc).lower()
+    return (
+        "404" in msg
+        or "model not found" in msg
+        or "not_found" in msg
+        or "no longer available" in msg
+    )
+
+
 def is_transient_or_fallback_error(exc: Exception) -> bool:
     """Detect errors that merit retry or switching to a fallback model."""
     status_code = getattr(exc, "status_code", None)
-    if status_code in (429, 503, 504):
+    if status_code in (404, 429, 503, 504):
         return True
     msg = str(exc).lower()
     return (
         is_quota_error(exc)
+        or is_model_unavailable_error(exc)
         or "503" in msg
         or "overloaded" in msg
         or "unavailable" in msg
-        or "model not found" in msg
     )
 
 
@@ -138,7 +139,11 @@ def call_chat_completion_with_fallback(
                     )
                     break
 
-                if "model not found" in str(exc).lower() and has_next_candidate:
+                if is_model_unavailable_error(exc) and has_next_candidate:
+                    print(
+                        f"  [Model Router] Model '{candidate_model}' unavailable (404). "
+                        f"Skipping to '{candidates[idx + 1]}'..."
+                    )
                     break
 
                 if attempt + 1 < max_attempts:

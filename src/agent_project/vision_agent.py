@@ -346,7 +346,7 @@ def validate_physical_nutrition_bounds(items: List[Dict[str, Any]]) -> Optional[
                 f"Reported calories ({calories:.1f} kcal) for '{name}' are inconsistent "
                 f"with macronutrient energy (~{atwater_kcal:.1f} kcal)."
             )
-        if calories > 40.0 and calories < atwater_kcal * 0.4:
+        if atwater_kcal > 40.0 and calories < atwater_kcal * 0.4:
             return (
                 f"Reported calories ({calories:.1f} kcal) for '{name}' are implausibly low "
                 f"compared with macronutrient energy (~{atwater_kcal:.1f} kcal)."

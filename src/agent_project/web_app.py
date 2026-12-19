@@ -16,6 +16,8 @@ from dotenv import load_dotenv
 from starlette.applications import Starlette
 from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import UploadFile
+from starlette.middleware import Middleware
+from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.responses import FileResponse, JSONResponse
 from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
@@ -478,7 +480,16 @@ def create_app(
         Route("/api/confirm", post_confirm, methods=["POST"]),
         Route("/api/replay", post_replay, methods=["POST"]),
     ]
-    return Starlette(routes=routes)
+    async def _no_stale_static_cache(request: Any, call_next: Any) -> Any:
+        response = await call_next(request)
+        if request.url.path == "/" or request.url.path.startswith("/static/"):
+            response.headers["Cache-Control"] = "no-cache"
+        return response
+
+    return Starlette(
+        routes=routes,
+        middleware=[Middleware(BaseHTTPMiddleware, dispatch=_no_stale_static_cache)],
+    )
 
 
 app = create_app()

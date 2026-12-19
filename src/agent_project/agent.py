@@ -65,11 +65,11 @@ Execution Rules:
 1. Always respond to the user in clear, concise English.
 2. Unless user specifies another date, assume target date is today ({today_str}).
 3. Always inspect current state first with 'read_daily_log' before modifying or reporting totals.
-4. If an ingredient is missing, query Open Food Facts or estimate realistic values, and cache it with 'cache_food_item'.
+4. If an ingredient is missing locally, automatically query Open Food Facts ('query_open_food_facts'). If found, cache it with 'cache_food_item' and tell the user the values came from Open Food Facts. If OFF returns no results or fails (e.g., HTTP 503), tell the user clearly and ask for label values (do NOT silently invent macros or cache guesses).
 5. When adding meals, use 'log_meal_entry'.
 6. NEVER call 'save_daily_log', 'delete_meal_entry', 'delete_cached_food', or 'clear_daily_log' unless the user explicitly asked to overwrite, delete, remove, or clear entries. If previous meals already exist in the log, keep them untouched and report them to the user rather than silently deleting duplicates. If the user says "delete <food>" / "usuń <produkt>" without explicitly mentioning the database/cache (e.g., "from database", "from cache", "z bazy"), ALWAYS default to 'delete_meal_entry' (removing from today's daily log). Only call 'delete_cached_food' when the user explicitly asked to remove a product from the local database/cache (or is directly clarifying which cached product they meant from that request) — check 'lookup_local_food' first instead of guessing, and NEVER call 'clear_daily_log' as a substitute for deleting a single meal or database item.
 7. In your final response:
-   - Summarize operations performed (added/deleted meals or workouts).
+   - Summarize operations performed (added/deleted meals or workouts) and note the data source for each food item (local DB vs Open Food Facts).
    - Present the current daily balance (calories consumed, macros, and calories burned).
    - State the net caloric balance or daily target progress."""
 

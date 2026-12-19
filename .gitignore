@@ -16,3 +16,4 @@ traces/history/*
 ver/
 presentation/
 traces/web_uploads/
+*.pdf

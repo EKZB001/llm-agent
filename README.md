@@ -146,7 +146,7 @@ All requirements specified for the Stage 1 Checkpoint are verified and reproduci
 | **Project Description** | Sections 1–4 above (Problem, Persona, DoD, Architecture). |
 | **Runnable Loop** | [`src/agent_project/agent.py`](src/agent_project/agent.py) with bounded steps (`MAX_STEPS = 7`) and injectable `client` for mock-client full-loop tests. |
 | **Checks for Tool Requests** | Implemented in `execute_tool_call` (validates function registry, argument decoding, and runtime errors). |
-| **Repeatable Mock Tests** | `14` unit tests in [`tests/test_agent.py`](tests/test_agent.py) covering individual tools, calendar date validation, per-model cost tracking, error safeguards, trace formatting, and full multi-step `run_agent_loop` execution with a mocked OpenAI client. |
+| **Repeatable Mock Tests** | `15` unit tests in [`tests/test_agent.py`](tests/test_agent.py) covering individual tools, Open Food Facts `page_size=15` ranking, calendar date validation, per-model cost tracking, error safeguards, trace formatting, and full multi-step `run_agent_loop` execution with a mocked OpenAI client. |
 | **Setup Instructions** | Section 5 above. |
 | **Required Trace Metadata** | Every JSONL record includes: `model_provider`, `model`, `tokens`, `estimated_cost_usd`, `response_time_seconds`. |
 | **Successful Run Trace** | [`traces/successful_run.jsonl`](traces/successful_run.jsonl) – Goal achieved, meals resolved & saved (`status: COMPLETED`). |
@@ -322,7 +322,7 @@ Full metrics, **3-run per-case averages**, **ambiguous worst run**, Before/After
 
 ### Quick Reproducible Commands
 ```bash
-# 1. Run full offline unit & safety test suite (Meetings 1-5 + Web UI: 64 tests)
+# 1. Run full offline unit & safety test suite (Meetings 1-5 + Web UI: 66 tests)
 python -m pytest
 
 # 2. Run Stage 5 unified E2E demo (live against API) or offline backup replay
